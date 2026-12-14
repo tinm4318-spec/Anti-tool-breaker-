@@ -41,6 +41,7 @@ local BREAKER_IDS = {
 }
 
 local enabled = false
+local connections = {}
 
 local function isBreakerTool(tool)
     if not tool or not tool:IsA("Tool") then return false end
@@ -56,9 +57,8 @@ local function isBreakerTool(tool)
     return false
 end
 
-local function unequipIfBreaker(tool)
-    if not enabled then return end
-    if not isBreakerTool(tool) then return end
+-- SYNCHRONOUS unequip — no task.wait, no delay
+local function forceUnequip(tool)
     local char = LocalPlayer.Character
     local bp = LocalPlayer:FindFirstChild("Backpack")
     if not bp then return end
@@ -67,14 +67,18 @@ local function unequipIfBreaker(tool)
     end
 end
 
-local connections = {}
+local function unequipIfBreaker(tool)
+    if not enabled then return end
+    if not isBreakerTool(tool) then return end
+    forceUnequip(tool)
+end
+
 local function attachCharacter(char)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     connections = {}
 
     connections[#connections + 1] = char.ChildAdded:Connect(function(child)
         if child:IsA("Tool") then
-            task.wait()
             unequipIfBreaker(child)
         end
     end)
@@ -87,7 +91,6 @@ end
 local function attachBackpack(bp)
     connections[#connections + 1] = bp.ChildAdded:Connect(function(child)
         if child:IsA("Tool") then
-            task.wait(0.05)
             if child.Parent == LocalPlayer.Character then
                 unequipIfBreaker(child)
             end
@@ -97,7 +100,6 @@ end
 
 if LocalPlayer.Character then attachCharacter(LocalPlayer.Character) end
 if LocalPlayer:FindFirstChild("Backpack") then attachBackpack(LocalPlayer.Backpack) end
-
 LocalPlayer.CharacterAdded:Connect(attachCharacter)
 LocalPlayer.ChildAdded:Connect(function(child)
     if child.Name == "Backpack" then attachBackpack(child) end
@@ -114,8 +116,8 @@ gui.IgnoreGuiInset = true
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 260, 0, 220)
-main.Position = UDim2.new(0.5, -130, 0.5, -110)
+main.Size = UDim2.new(0, 280, 0, 290)
+main.Position = UDim2.new(0.5, -140, 0.5, -145)
 main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
 main.BorderSizePixel = 0
 main.Active = true
@@ -126,7 +128,7 @@ stroke.Color = Color3.fromRGB(200, 60, 60)
 stroke.Thickness = 1
 
 local bar = Instance.new("Frame")
-bar.Size = UDim2.new(1, 0, 0, 28)
+bar.Size = UDim2.new(1, 0, 0, 34)
 bar.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
 bar.BorderSizePixel = 0
 bar.Parent = main
@@ -139,18 +141,18 @@ title.BackgroundTransparency = 1
 title.Font = Enum.Font.Code
 title.Text = "BREAKER GUARD"
 title.TextColor3 = Color3.fromRGB(232, 232, 232)
-title.TextSize = 13
+title.TextSize = 14
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = bar
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 40, 0, 22)
-closeBtn.Position = UDim2.new(1, -46, 0, 3)
+closeBtn.Size = UDim2.new(0, 44, 0, 26)
+closeBtn.Position = UDim2.new(1, -50, 0, 4)
 closeBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
 closeBtn.Font = Enum.Font.Code
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
-closeBtn.TextSize = 12
+closeBtn.TextSize = 14
 closeBtn.BorderSizePixel = 0
 closeBtn.Parent = bar
 Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
@@ -176,25 +178,25 @@ UserInputService.InputEnded:Connect(function(i)
 end)
 
 local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1, -20, 0, 18)
-statusLbl.Position = UDim2.new(0, 10, 0, 36)
+statusLbl.Size = UDim2.new(1, -20, 0, 22)
+statusLbl.Position = UDim2.new(0, 10, 0, 42)
 statusLbl.BackgroundTransparency = 1
 statusLbl.Font = Enum.Font.Code
 statusLbl.Text = "guard: OFF"
 statusLbl.TextColor3 = Color3.fromRGB(130, 130, 130)
-statusLbl.TextSize = 11
+statusLbl.TextSize = 13
 statusLbl.TextXAlignment = Enum.TextXAlignment.Left
 statusLbl.Parent = main
 
 local toggleBtn = Instance.new("TextButton")
-toggleBtn.Size = UDim2.new(1, -20, 0, 40)
-toggleBtn.Position = UDim2.new(0, 10, 0, 62)
+toggleBtn.Size = UDim2.new(1, -20, 0, 48)
+toggleBtn.Position = UDim2.new(0, 10, 0, 70)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
 toggleBtn.BorderSizePixel = 0
 toggleBtn.Font = Enum.Font.Code
 toggleBtn.Text = "ENABLE AUTO UNEQUIP"
 toggleBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
-toggleBtn.TextSize = 13
+toggleBtn.TextSize = 14
 toggleBtn.Parent = main
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 4)
 
@@ -216,13 +218,13 @@ toggleBtn.MouseButton1Click:Connect(function()
 end)
 
 local fixStatus = Instance.new("TextLabel")
-fixStatus.Size = UDim2.new(1, -20, 0, 18)
-fixStatus.Position = UDim2.new(0, 10, 0, 112)
+fixStatus.Size = UDim2.new(1, -20, 0, 22)
+fixStatus.Position = UDim2.new(0, 10, 0, 128)
 fixStatus.BackgroundTransparency = 1
 fixStatus.Font = Enum.Font.Code
 fixStatus.Text = "fix: ready"
 fixStatus.TextColor3 = Color3.fromRGB(130, 130, 130)
-fixStatus.TextSize = 11
+fixStatus.TextSize = 13
 fixStatus.TextXAlignment = Enum.TextXAlignment.Left
 fixStatus.Parent = main
 
@@ -234,7 +236,7 @@ local function fixBrokenInput()
         UserInputService.MouseBehavior = Enum.MouseBehavior.Default
         UserInputService.MouseIconEnabled = true
     end)
-    results[#results + 1] = "mouse reset"
+    results[#results + 1] = "mouse"
 
     -- 2. reset camera
     pcall(function()
@@ -247,41 +249,54 @@ local function fixBrokenInput()
             cam.FieldOfView = 70
         end
     end)
-    results[#results + 1] = "camera reset"
+    results[#results + 1] = "cam"
 
-    -- 3. force unequip all tools, re-equip one to trigger module reinit
+    -- 3. force unequip all tools
     local char = LocalPlayer.Character
     local bp = LocalPlayer:FindFirstChild("Backpack")
     if char and bp then
-        local tools = {}
         for _, child in ipairs(char:GetChildren()) do
             if child:IsA("Tool") then
-                table.insert(tools, child)
+                pcall(function() child.Parent = bp end)
             end
-        end
-        -- unequip all
-        for _, tool in ipairs(tools) do
-            pcall(function() tool.Parent = bp end)
         end
         task.wait(0.1)
-        -- re-equip first non-breaker tool if any
-        local reequipped = false
-        for _, tool in ipairs(bp:GetChildren()) do
-            if tool:IsA("Tool") and not isBreakerTool(tool) then
-                local hum = char:FindFirstChildOfClass("Humanoid")
-                if hum then
-                    pcall(function() hum:EquipTool(tool) end)
-                    task.wait(0.1)
-                    pcall(function() tool.Parent = bp end)
-                    reequipped = true
-                end
-                break
-            end
-        end
-        results[#results + 1] = reequipped and "tool cycle" or "no safe tool"
+        results[#results + 1] = "uneq"
     end
 
-    -- 4. force camera subject again
+    -- 4. fabricate a client-side tool to trigger the input module counter
+    if char and bp then
+        local fakeTool = Instance.new("Tool")
+        fakeTool.Name = "_FixTool"
+        fakeTool.RequiresHandle = false
+        fakeTool.CanBeDropped = false
+        fakeTool.Parent = char
+        task.wait(0.05)
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            pcall(function() hum:EquipTool(fakeTool) end)
+        end
+        task.wait(0.1)
+        pcall(function() fakeTool.Parent = bp end)
+        task.wait(0.05)
+        pcall(function() fakeTool:Destroy() end)
+        results[#results + 1] = "fake tool"
+    end
+
+    -- 5. reset walkspeed / jump
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            pcall(function()
+                if hum.WalkSpeed <= 0 then hum.WalkSpeed = 16 end
+                if hum.UseJumpPower and hum.JumpPower <= 0 then hum.JumpPower = 50 end
+                if not hum.UseJumpPower and hum.JumpHeight <= 0 then hum.JumpHeight = 7.2 end
+            end)
+            results[#results + 1] = "speed"
+        end
+    end
+
+    -- 6. final camera reset
     pcall(function()
         local cam = workspace.CurrentCamera
         local char = LocalPlayer.Character
@@ -290,11 +305,6 @@ local function fixBrokenInput()
             cam.CameraType = Enum.CameraType.Custom
             cam.CameraSubject = hum
         end
-    end)
-
-    -- 5. toggle mouse icon to force input module refresh
-    task.wait(0.05)
-    pcall(function()
         UserInputService.MouseBehavior = Enum.MouseBehavior.Default
         UserInputService.MouseIconEnabled = true
     end)
@@ -303,12 +313,12 @@ local function fixBrokenInput()
 end
 
 local fixBtn = Instance.new("TextButton")
-fixBtn.Size = UDim2.new(1, -20, 0, 40)
-fixBtn.Position = UDim2.new(0, 10, 0, 136)
+fixBtn.Size = UDim2.new(1, -20, 0, 48)
+fixBtn.Position = UDim2.new(0, 10, 0, 158)
 fixBtn.BackgroundColor3 = Color3.fromRGB(0, 124, 255)
 fixBtn.BorderSizePixel = 0
 fixBtn.Font = Enum.Font.Code
-fixBtn.Text = "FIX CAMERA & INPUT"
+fixBtn.Text = "FIX CAMERA + INPUT + SPEED"
 fixBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
 fixBtn.TextSize = 13
 fixBtn.Parent = main
@@ -324,9 +334,42 @@ fixBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
+local forceBtn = Instance.new("TextButton")
+forceBtn.Size = UDim2.new(1, -20, 0, 40)
+forceBtn.Position = UDim2.new(0, 10, 0, 216)
+forceBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+forceBtn.BorderSizePixel = 0
+forceBtn.Font = Enum.Font.Code
+forceBtn.Text = "HIDE PANEL"
+forceBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+forceBtn.TextSize = 13
+forceBtn.Parent = main
+Instance.new("UICorner", forceBtn).CornerRadius = UDim.new(0, 4)
+forceBtn.MouseButton1Click:Connect(function()
+    gui.Enabled = false
+end)
+
+-- floating open button for mobile (RightShift doesn't exist)
+local openBtn = Instance.new("TextButton")
+openBtn.Size = UDim2.new(0, 44, 0, 44)
+openBtn.Position = UDim2.new(0, 10, 0, 100)
+openBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+openBtn.BackgroundTransparency = 0.3
+openBtn.BorderSizePixel = 0
+openBtn.Font = Enum.Font.Code
+openBtn.Text = "BG"
+openBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+openBtn.TextSize = 14
+openBtn.Parent = gui
+Instance.new("UICorner", openBtn).CornerRadius = UDim.new(1, 0)
+openBtn.MouseButton1Click:Connect(function()
+    main.Visible = not main.Visible
+    openBtn.Position = main.Visible and UDim2.new(0, 10, 0, 100) or UDim2.new(0, 10, 0, 100)
+end)
+
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
-        gui.Enabled = not gui.Enabled
+        main.Visible = not main.Visible
     end
 end)
