@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -99,8 +100,8 @@ gui.IgnoreGuiInset = true
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 280, 0, 200)
-main.Position = UDim2.new(0.5, -140, 0.5, -100)
+main.Size = UDim2.new(0, 280, 0, 290)
+main.Position = UDim2.new(0.5, -140, 0.5, -145)
 main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
 main.BorderSizePixel = 0
 main.Active = true
@@ -189,6 +190,17 @@ toggleBtn.MouseButton1Click:Connect(function()
     toggleBtn.BackgroundColor3 = enabled and Color3.fromRGB(200, 60, 60) or Color3.fromRGB(60, 60, 60)
     statusLbl.Text = "guard: " .. (enabled and "ACTIVE" or "OFF")
     statusLbl.TextColor3 = enabled and Color3.fromRGB(0, 190, 100) or Color3.fromRGB(130, 130, 130)
+
+    if enabled then
+        local char = LocalPlayer.Character
+        if char then
+            for _, child in ipairs(char:GetChildren()) do
+                if child:IsA("Tool") and isBreakerTool(child) then
+                    forceUnequip(child)
+                end
+            end
+        end
+    end
 end)
 
 local fixStatus = Instance.new("TextLabel")
@@ -204,11 +216,37 @@ fixStatus.Parent = main
 
 local function fixBrokenInput()
     local results = {}
+
+    -- 1. reset mouse behavior
     pcall(function()
         UserInputService.MouseBehavior = Enum.MouseBehavior.Default
         UserInputService.MouseIconEnabled = true
     end)
     results[#results + 1] = "mouse"
+
+    -- 2. force enable Backpack CoreGui (mobile inventory)
+    pcall(function()
+        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true)
+        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
+    end)
+    results[#results + 1] = "backpack"
+
+    -- 3. force toggle Backpack GUI to refresh its state
+    pcall(function()
+        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+        task.wait(0.1)
+        StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true)
+    end)
+    results[#results + 1] = "refresh"
+
+    -- 4. refresh input by querying mouse location
+    pcall(function()
+        UserInputService:GetMouseLocation()
+        UserInputService:GetFocusedTextBox()
+    end)
+    results[#results + 1] = "input"
+
+    -- 5. reset camera
     pcall(function()
         local cam = workspace.CurrentCamera
         local char = LocalPlayer.Character
@@ -220,6 +258,8 @@ local function fixBrokenInput()
         end
     end)
     results[#results + 1] = "cam"
+
+    -- 6. fix walkspeed / jump
     local char = LocalPlayer.Character
     if char then
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -232,6 +272,65 @@ local function fixBrokenInput()
             results[#results + 1] = "speed"
         end
     end
+
+    -- 7. tool equip cycle (unequip all + equip one safe tool + unequip)
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if char and bp then
+        for _, child in ipairs(char:GetChildren()) do
+            if child:IsA("Tool") then
+                pcall(function() child.Parent = bp end)
+            end
+        end
+        task.wait(0.1)
+
+        local safeTool
+        for _, tool in ipairs(bp:GetChildren()) do
+            if tool:IsA("Tool") and not isBreakerTool(tool) then
+                safeTool = tool
+                break
+            end
+        end
+
+        if safeTool then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                pcall(function() hum:EquipTool(safeTool) end)
+                task.wait(0.1)
+                pcall(function() safeTool.Parent = bp end)
+                results[#results + 1] = "tool cycle"
+            end
+        else
+            local fakeTool = Instance.new("Tool")
+            fakeTool.Name = "_FixTool"
+            fakeTool.RequiresHandle = false
+            fakeTool.CanBeDropped = false
+            fakeTool.Parent = char
+            task.wait(0.05)
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                pcall(function() hum:EquipTool(fakeTool) end)
+            end
+            task.wait(0.1)
+            pcall(function() fakeTool.Parent = bp end)
+            task.wait(0.05)
+            pcall(function() fakeTool:Destroy() end)
+            results[#results + 1] = "fake tool"
+        end
+    end
+
+    -- 8. final camera + mouse reset
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if cam and hum then
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = hum
+        end
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        UserInputService.MouseIconEnabled = true
+    end)
+
     return results
 end
 
@@ -255,6 +354,21 @@ fixBtn.MouseButton1Click:Connect(function()
         fixStatus.Text = "fix: " .. table.concat(results, " · ")
         fixStatus.TextColor3 = Color3.fromRGB(0, 190, 100)
     end)
+end)
+
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.new(1, -20, 0, 40)
+hideBtn.Position = UDim2.new(0, 10, 0, 216)
+hideBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+hideBtn.BorderSizePixel = 0
+hideBtn.Font = Enum.Font.Code
+hideBtn.Text = "HIDE PANEL"
+hideBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+hideBtn.TextSize = 13
+hideBtn.Parent = main
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 4)
+hideBtn.MouseButton1Click:Connect(function()
+    gui.Enabled = false
 end)
 
 local openBtn = Instance.new("TextButton")
