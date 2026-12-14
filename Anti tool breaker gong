@@ -1,0 +1,332 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local BREAKER_NAMES = {
+    ["arctic fox tail"] = true,
+    ["riot shield and billy club set"] = true,
+    ["riot shield"] = true,
+    ["billy club"] = true,
+    ["penguin shooter"] = true,
+    ["black and white sword"] = true,
+    ["dark pegasus"] = true,
+    ["christmas tree sword"] = true,
+    ["giant angelic sword"] = true,
+    ["korblox hunters bow"] = true,
+    ["korblox hunter's bow"] = true,
+    ["super rocket launcher"] = true,
+    ["penguin horde attack"] = true,
+    ["remote explosive detonator"] = true,
+    ["snow fiends daggers"] = true,
+    ["snow fiend's daggers"] = true,
+    ["snow shredders board"] = true,
+    ["snow shredder's board"] = true,
+    ["snowman sword"] = true,
+    ["steampunk bow"] = true,
+    ["steampunk bow and arrow"] = true,
+    ["inglaciator 6000"] = true,
+    ["inglaciator-6000"] = true,
+}
+
+local BREAKER_IDS = {
+    [188853857] = true, [82357079] = true, [192537346] = true,
+    [191261930] = true, [191261808] = true, [189756588] = true,
+    [184758713] = true, [193772607] = true, [190094159] = true,
+    [187840979] = true, [74385399] = true, [188868661] = true,
+    [193705415] = true, [186959114] = true, [184760397] = true,
+    [356213494] = true, [185422055] = true,
+}
+
+local enabled = false
+
+local function isBreakerTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    local name = tool.Name:lower()
+    for breakerName in pairs(BREAKER_NAMES) do
+        if name:find(breakerName, 1, true) then return true end
+    end
+    local tooltip = tool.ToolTip or ""
+    local idMatch = tooltip:match("catalog/(%d+)")
+    if idMatch and BREAKER_IDS[tonumber(idMatch)] then return true end
+    local attrId = tool:GetAttribute("AssetId") or tool:GetAttribute("CatalogId")
+    if attrId and BREAKER_IDS[tonumber(attrId)] then return true end
+    return false
+end
+
+local function unequipIfBreaker(tool)
+    if not enabled then return end
+    if not isBreakerTool(tool) then return end
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if not bp then return end
+    if tool.Parent == char then
+        pcall(function() tool.Parent = bp end)
+    end
+end
+
+local connections = {}
+local function attachCharacter(char)
+    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    connections = {}
+
+    connections[#connections + 1] = char.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            task.wait()
+            unequipIfBreaker(child)
+        end
+    end)
+
+    for _, child in ipairs(char:GetChildren()) do
+        if child:IsA("Tool") then unequipIfBreaker(child) end
+    end
+end
+
+local function attachBackpack(bp)
+    connections[#connections + 1] = bp.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            task.wait(0.05)
+            if child.Parent == LocalPlayer.Character then
+                unequipIfBreaker(child)
+            end
+        end
+    end)
+end
+
+if LocalPlayer.Character then attachCharacter(LocalPlayer.Character) end
+if LocalPlayer:FindFirstChild("Backpack") then attachBackpack(LocalPlayer.Backpack) end
+
+LocalPlayer.CharacterAdded:Connect(attachCharacter)
+LocalPlayer.ChildAdded:Connect(function(child)
+    if child.Name == "Backpack" then attachBackpack(child) end
+end)
+
+local old = PlayerGui:FindFirstChild("BreakerGuardUI")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BreakerGuardUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+gui.IgnoreGuiInset = true
+gui.Parent = PlayerGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 260, 0, 220)
+main.Position = UDim2.new(0.5, -130, 0.5, -110)
+main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(200, 60, 60)
+stroke.Thickness = 1
+
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, 0, 0, 28)
+bar.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+bar.BorderSizePixel = 0
+bar.Parent = main
+Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 6)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.Code
+title.Text = "BREAKER GUARD"
+title.TextColor3 = Color3.fromRGB(232, 232, 232)
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = bar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 40, 0, 22)
+closeBtn.Position = UDim2.new(1, -46, 0, 3)
+closeBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+closeBtn.Font = Enum.Font.Code
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+closeBtn.TextSize = 12
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = bar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
+closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+local drag, ds, sp
+bar.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        drag, ds, sp = true, i.Position, main.Position
+    end
+end)
+UserInputService.InputChanged:Connect(function(i)
+    if drag and (i.UserInputType == Enum.UserInputType.MouseMovement
+    or i.UserInputType == Enum.UserInputType.Touch) then
+        local d = i.Position - ds
+        main.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+    end
+end)
+UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then drag = false end
+end)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -20, 0, 18)
+statusLbl.Position = UDim2.new(0, 10, 0, 36)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Font = Enum.Font.Code
+statusLbl.Text = "guard: OFF"
+statusLbl.TextColor3 = Color3.fromRGB(130, 130, 130)
+statusLbl.TextSize = 11
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.Parent = main
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -20, 0, 40)
+toggleBtn.Position = UDim2.new(0, 10, 0, 62)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Font = Enum.Font.Code
+toggleBtn.Text = "ENABLE AUTO UNEQUIP"
+toggleBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+toggleBtn.TextSize = 13
+toggleBtn.Parent = main
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 4)
+
+toggleBtn.MouseButton1Click:Connect(function()
+    enabled = not enabled
+    toggleBtn.Text = enabled and "DISABLE AUTO UNEQUIP" or "ENABLE AUTO UNEQUIP"
+    toggleBtn.BackgroundColor3 = enabled and Color3.fromRGB(200, 60, 60) or Color3.fromRGB(60, 60, 60)
+    statusLbl.Text = "guard: " .. (enabled and "ACTIVE" or "OFF")
+    statusLbl.TextColor3 = enabled and Color3.fromRGB(0, 190, 100) or Color3.fromRGB(130, 130, 130)
+
+    if enabled then
+        local char = LocalPlayer.Character
+        if char then
+            for _, child in ipairs(char:GetChildren()) do
+                if child:IsA("Tool") then unequipIfBreaker(child) end
+            end
+        end
+    end
+end)
+
+local fixStatus = Instance.new("TextLabel")
+fixStatus.Size = UDim2.new(1, -20, 0, 18)
+fixStatus.Position = UDim2.new(0, 10, 0, 112)
+fixStatus.BackgroundTransparency = 1
+fixStatus.Font = Enum.Font.Code
+fixStatus.Text = "fix: ready"
+fixStatus.TextColor3 = Color3.fromRGB(130, 130, 130)
+fixStatus.TextSize = 11
+fixStatus.TextXAlignment = Enum.TextXAlignment.Left
+fixStatus.Parent = main
+
+local function fixBrokenInput()
+    local results = {}
+
+    -- 1. reset mouse behavior
+    pcall(function()
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        UserInputService.MouseIconEnabled = true
+    end)
+    results[#results + 1] = "mouse reset"
+
+    -- 2. reset camera
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if cam and hum then
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = hum
+            cam.FieldOfView = 70
+        end
+    end)
+    results[#results + 1] = "camera reset"
+
+    -- 3. force unequip all tools, re-equip one to trigger module reinit
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    if char and bp then
+        local tools = {}
+        for _, child in ipairs(char:GetChildren()) do
+            if child:IsA("Tool") then
+                table.insert(tools, child)
+            end
+        end
+        -- unequip all
+        for _, tool in ipairs(tools) do
+            pcall(function() tool.Parent = bp end)
+        end
+        task.wait(0.1)
+        -- re-equip first non-breaker tool if any
+        local reequipped = false
+        for _, tool in ipairs(bp:GetChildren()) do
+            if tool:IsA("Tool") and not isBreakerTool(tool) then
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    pcall(function() hum:EquipTool(tool) end)
+                    task.wait(0.1)
+                    pcall(function() tool.Parent = bp end)
+                    reequipped = true
+                end
+                break
+            end
+        end
+        results[#results + 1] = reequipped and "tool cycle" or "no safe tool"
+    end
+
+    -- 4. force camera subject again
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if cam and hum then
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = hum
+        end
+    end)
+
+    -- 5. toggle mouse icon to force input module refresh
+    task.wait(0.05)
+    pcall(function()
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        UserInputService.MouseIconEnabled = true
+    end)
+
+    return results
+end
+
+local fixBtn = Instance.new("TextButton")
+fixBtn.Size = UDim2.new(1, -20, 0, 40)
+fixBtn.Position = UDim2.new(0, 10, 0, 136)
+fixBtn.BackgroundColor3 = Color3.fromRGB(0, 124, 255)
+fixBtn.BorderSizePixel = 0
+fixBtn.Font = Enum.Font.Code
+fixBtn.Text = "FIX CAMERA & INPUT"
+fixBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+fixBtn.TextSize = 13
+fixBtn.Parent = main
+Instance.new("UICorner", fixBtn).CornerRadius = UDim.new(0, 4)
+
+fixBtn.MouseButton1Click:Connect(function()
+    fixStatus.Text = "fixing..."
+    fixStatus.TextColor3 = Color3.fromRGB(0, 124, 255)
+    task.spawn(function()
+        local results = fixBrokenInput()
+        fixStatus.Text = "fix: " .. table.concat(results, " · ")
+        fixStatus.TextColor3 = Color3.fromRGB(0, 190, 100)
+    end)
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        gui.Enabled = not gui.Enabled
+    end
+end)
