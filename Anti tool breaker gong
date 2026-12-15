@@ -284,6 +284,7 @@ local UIGradient = Instance.new("UIGradient")
 UIGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 32, 18)), ColorSequenceKeypoint.new(1, Color3.fromRGB(28, 18, 10)) })
 UIGradient.Rotation = 90
 UIGradient.Parent = Frame
+
 local UIStroke = Instance.new("UIStroke")
 UIStroke.Color = Color3.fromRGB(90, 66, 40)
 UIStroke.Thickness = 1
@@ -785,8 +786,7 @@ TextBox2.FocusLost:Connect(function()
 end)
 
 local function getAxisValue(tb)
-    local n = tonumber(tb.Text)
-    return n or 0
+    return tonumber(tb.Text) or 0
 end
 
 TextButton3.MouseButton1Click:Connect(function()
@@ -798,15 +798,10 @@ TextButton3.MouseButton1Click:Connect(function()
     local rotOnly = base - base.Position
     local newRot = CFrame.Angles(rx, ry, rz)
     selectedPart.CFrame = CFrame.new(base.Position) * (rotOnly * newRot)
-    if selectedPart.Anchored then
-        -- anchored, CFrame change is permanent
-    else
-        -- unanchored, set velocity zero to prevent drift
-        pcall(function()
-            selectedPart.AssemblyLinearVelocity = Vector3.zero
-            selectedPart.AssemblyAngularVelocity = Vector3.zero
-        end)
-    end
+    pcall(function()
+        selectedPart.AssemblyLinearVelocity = Vector3.zero
+        selectedPart.AssemblyAngularVelocity = Vector3.zero
+    end)
 end)
 
 TextButton4.MouseButton1Click:Connect(function()
@@ -860,7 +855,7 @@ TextButton7.MouseButton1Click:Connect(function()
     local char = LocalPlayer.Character
     if bp then
         for _, t in ipairs(bp:GetChildren()) do
-            if t:IsA("Tool") and (t.Name == "Timestop" or t.Name == "TimeStop" or t.Name == "The World") then
+            if t:IsA("Tool") and (t.Name == "DaggerOfShatteredDimensions" or t.Name == "Timestop" or t.Name == "TimeStop" or t.Name == "The World") then
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 if hum then
                     pcall(function() hum:EquipTool(t) end)
@@ -873,37 +868,109 @@ TextButton7.MouseButton1Click:Connect(function()
     end
 end)
 
--- ============ Block selection ============
+-- ============ Block selection + touch rotation ============
 local mouse = LocalPlayer:GetMouse()
-LocalPlayer.CharacterAdded:Connect(function() mouse = LocalPlayer:GetMouse() end)
+
+local isTouchDragging = false
+local touchStartPos = nil
+local touchStartCFrame = nil
+
+local function findBrickAt(screenPos)
+    local cam = workspace.CurrentCamera
+    if not cam then return nil end
+    local ray = cam:ScreenPointToRay(screenPos.X, screenPos.Y)
+    local ok, hit = pcall(function()
+        return workspace:Raycast(ray.Origin, ray.Direction * 1000)
+    end)
+    if not ok or not hit then return nil end
+    local part = hit.Instance
+    local bricks = workspace:FindFirstChild("Bricks")
+    if part and bricks and part:IsDescendantOf(bricks) and part:IsA("BasePart") then
+        return part
+    end
+    return nil
+end
 
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if input.UserInputType ~= Enum.UserInputType.MouseButton1
-    and input.UserInputType ~= Enum.UserInputType.Touch then return end
     if not RotoolUi.Enabled then return end
 
-    local target = mouse.Target
+    local isClick = input.UserInputType == Enum.UserInputType.MouseButton1
+    local isTouch = input.UserInputType == Enum.UserInputType.Touch
+    if not isClick and not isTouch then return end
+
+    if isTouch then
+        isTouchDragging = true
+        touchStartPos = Vector2.new(input.Position.X, input.Position.Y)
+    end
+
+    local target = nil
+    if isTouch then
+        target = findBrickAt(input.Position)
+    else
+        target = mouse.Target
+    end
+
     if not target then return end
-    local bricks = workspace:FindFirstChild("Bricks")
-    if not bricks then return end
-    if not target:IsDescendantOf(bricks) then return end
-    if not target:IsA("BasePart") then return end
+    if locked and selectedPart == target then
+        -- locked, still allow rotation on this part
+    else
+        selectedPart = target
+        SelectionBox.Adornee = target
+        TextLabel3.Text = "Selected: " .. target.Name
+        TextLabel3.TextColor3 = Color3.fromRGB(245, 185, 65)
+        local rx, ry, rz = target.CFrame:ToEulerAnglesXYZ()
+        TextBox3.Text = tostring(math.round(math.deg(rx)))
+        TextBox4.Text = tostring(math.round(math.deg(ry)))
+        TextBox5.Text = tostring(math.round(math.deg(rz)))
+    end
 
-    if locked and selectedPart == target then return end
+    if isTouch and selectedPart then
+        touchStartCFrame = selectedPart.CFrame
+    end
+end)
 
-    selectedPart = target
-    SelectionBox.Adornee = target
-    ArcHandles.Adornee = mode == "Rotate" and target or nil
-    Handles.Adornee = mode == "Move" and target or nil
+UserInputService.TouchMoved:Connect(function(input, processed)
+    if processed then return end
+    if not isTouchDragging or not selectedPart or not RotoolUi.Enabled then return end
+    if not touchStartPos or not touchStartCFrame then return end
 
-    TextLabel3.Text = "Selected: " .. target.Name
-    TextLabel3.TextColor3 = Color3.fromRGB(245, 185, 65)
+    local currentPos = Vector2.new(input.Position.X, input.Position.Y)
+    local delta = currentPos - touchStartPos
 
-    local rx, ry, rz = target.CFrame:ToEulerAnglesXYZ()
-    TextBox3.Text = tostring(math.round(math.deg(rx)))
-    TextBox4.Text = tostring(math.round(math.deg(ry)))
-    TextBox5.Text = tostring(math.round(math.deg(rz)))
+    if mode == "Rotate" then
+        local rx = math.rad(math.round(delta.Y / 2 / stepAngle) * stepAngle)
+        local ry = math.rad(math.round(delta.X / 2 / stepAngle) * stepAngle)
+        local rz = 0
+        local basePos = touchStartCFrame.Position
+        local baseRot = touchStartCFrame - basePos
+        local newRot = CFrame.Angles(rx, ry, rz)
+        selectedPart.CFrame = CFrame.new(basePos) * (baseRot * newRot)
+        local frx, fry, frz = selectedPart.CFrame:ToEulerAnglesXYZ()
+        TextBox3.Text = tostring(math.round(math.deg(frx)))
+        TextBox4.Text = tostring(math.round(math.deg(fry)))
+        TextBox5.Text = tostring(math.round(math.deg(frz)))
+    elseif mode == "Move" then
+        local cam = workspace.CurrentCamera
+        if cam then
+            local right = cam.CFrame.RightVector
+            local forward = cam.CFrame.LookVector
+            forward = Vector3.new(forward.X, 0, forward.Z).Unit
+            right = Vector3.new(right.X, 0, right.Z).Unit
+            local moveX = delta.X / 50 * stepMove
+            local moveZ = -delta.Y / 50 * stepMove
+            local offset = right * moveX + forward * moveZ
+            selectedPart.CFrame = touchStartCFrame + offset
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, processed)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        isTouchDragging = false
+        touchStartPos = nil
+        touchStartCFrame = nil
+    end
 end)
 
 -- ============ Rotool creation ============
@@ -915,7 +982,6 @@ local function giveRotool()
         local oldChar = char:FindFirstChild("Rotool")
         if oldChar then oldChar:Destroy() end
     end
-
     local newRotool = Rotool:Clone()
     newRotool.Parent = LocalPlayer.Backpack
 end
@@ -931,7 +997,6 @@ Rotool.Unequipped:Connect(function()
     RotoolUi.Enabled = false
 end)
 
--- monitor equipped state by name (cloned tools fire their own events)
 local function monitorCharacter(char)
     char.ChildAdded:Connect(function(child)
         if child:IsA("Tool") and child.Name == "Rotool" then
