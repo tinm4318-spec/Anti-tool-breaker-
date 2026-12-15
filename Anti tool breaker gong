@@ -10,22 +10,9 @@ local antiMorph = false
 local autoKill = false
 local morphAlerts = {}
 local charConnections = {}
-local trackedChar = nil
-local originalHumanoid = nil
-local originalRoot = nil
-local originalName = nil
-local originalDisplayName = nil
-
-local MORPH_BLACKLIST = {
-    "Enlightened", "Void", "Ghost", "Loading...", "R6", "R15"
-}
-
-local function isBlacklistedName(n)
-    for _, v in ipairs(MORPH_BLACKLIST) do
-        if n == v then return true end
-    end
-    return false
-end
+local originalAvatar = nil
+local pendingHumanoidSwap = false
+local humanoidSwapTimer = nil
 
 local function killSelf()
     local char = LocalPlayer.Character
@@ -36,115 +23,161 @@ local function killSelf()
 end
 
 local function logAlert(reason, severity)
-    local alert = {
-        Time = os.clock(),
-        Reason = reason,
-        Severity = severity or "info",
-    }
+    local alert = { Time = os.clock(), Reason = reason, Severity = severity or "info" }
     table.insert(morphAlerts, alert)
     if #morphAlerts > 50 then table.remove(morphAlerts, 1) end
     print("[AntiMorph]", severity or "info", reason)
     if autoKill and (severity == "severe" or severity == "warn") then
-        task.spawn(function()
-            killSelf()
-        end)
+        task.spawn(function() killSelf() end)
     end
     return alert
 end
 
-local function checkCharacterStructure(char)
-    if not antiMorph or not char then return end
+local function snapshotAvatar(char)
+    local snap = {
+        Name = char.Name,
+        DisplayName = char:GetAttribute("DisplayName"),
+        Children = {},
+        Humanoid = nil,
+        Root = nil,
+    }
+    for _, child in ipairs(char:GetChildren()) do
+        table.insert(snap.Children, child.Name .. ":" .. child.ClassName)
+        if child:IsA("Humanoid") then snap.Humanoid = child end
+        if child.Name == "HumanoidRootPart" then snap.Root = child end
+    end
+    table.sort(snap.Children)
+    return snap
+end
 
-    if originalName and char.Name ~= originalName then
-        if isBlacklistedName(char.Name) then
-            logAlert("name became blacklisted: " .. char.Name, "severe")
-        else
-            logAlert("name changed: " .. originalName .. " -> " .. char.Name, "warn")
-        end
+local function diffAvatar(char, snap)
+    local diffs = {}
+    if char.Name ~= snap.Name then
+        table.insert(diffs, "Name: " .. snap.Name .. " -> " .. char.Name)
+    end
+    local disp = char:GetAttribute("DisplayName")
+    if disp ~= snap.DisplayName then
+        table.insert(diffs, "DisplayName: " .. tostring(snap.DisplayName) .. " -> " .. tostring(disp))
     end
 
-    local disp = char:GetAttribute("DisplayName")
-    if disp and originalDisplayName and disp ~= originalDisplayName then
-        if isBlacklistedName(disp) then
-            logAlert("displayname became blacklisted: " .. disp, "severe")
-        else
-            logAlert("displayname changed: " .. originalDisplayName .. " -> " .. disp, "warn")
-        end
+    local current = {}
+    for _, child in ipairs(char:GetChildren()) do
+        current[child.Name .. ":" .. child.ClassName] = true
+    end
+
+    local snapSet = {}
+    for _, key in ipairs(snap.Children) do snapSet[key] = true end
+
+    local removedList = {}
+    local addedList = {}
+    for _, key in ipairs(snap.Children) do
+        if not current[key] then table.insert(removedList, key) end
+    end
+    for key in pairs(current) do
+        if not snapSet[key] then table.insert(addedList, key) end
     end
 
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum ~= originalHumanoid then
-        if originalHumanoid and originalHumanoid.Parent then
-            logAlert("humanoid replaced", "severe")
+    local humSwapped = hum ~= snap.Humanoid
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local rootSwapped = root ~= snap.Root
+
+    local onlyHumanoidChanged = humSwapped
+        and not rootSwapped
+        and char.Name == snap.Name
+        and disp == snap.DisplayName
+        and #removedList <= 1
+        and #addedList <= 1
+
+    if humSwapped then
+        if onlyHumanoidChanged then
+            pendingHumanoidSwap = true
+            if humanoidSwapTimer then task.cancel(humanoidSwapTimer) end
+            humanoidSwapTimer = task.delay(0.5, function()
+                pendingHumanoidSwap = false
+                humanoidSwapTimer = nil
+            end)
         else
-            logAlert("humanoid missing", "severe")
+            table.insert(diffs, "Humanoid replaced")
         end
-        originalHumanoid = hum
     end
 
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if root ~= originalRoot then
-        if originalRoot and originalRoot.Parent then
-            logAlert("rootpart replaced", "warn")
-        else
-            logAlert("rootpart missing", "warn")
+    if rootSwapped then
+        table.insert(diffs, "RootPart replaced")
+    end
+
+    for _, r in ipairs(removedList) do
+        table.insert(diffs, "Removed: " .. r)
+    end
+    for _, a in ipairs(addedList) do
+        table.insert(diffs, "Added: " .. a)
+    end
+
+    return diffs, onlyHumanoidChanged
+end
+
+local function checkAvatar(char)
+    if not antiMorph or not char or not originalAvatar then return end
+
+    if pendingHumanoidSwap then
+        local diffs, onlyHum = diffAvatar(char, originalAvatar)
+        if onlyHum then
+            return
         end
-        originalRoot = root
+    end
+
+    local diffs = diffAvatar(char, originalAvatar)
+    if #diffs > 0 then
+        local reason = table.concat(diffs, " | ")
+        local severe = false
+        for _, d in ipairs(diffs) do
+            if d:find("Humanoid") or d:find("RootPart") or d:find("Name") or d:find("DisplayName") then
+                severe = true
+                break
+            end
+        end
+        logAlert(reason, severe and "severe" or "warn")
     end
 end
 
 local function attachCharacter(char)
     for _, c in ipairs(charConnections) do pcall(function() c:Disconnect() end) end
     charConnections = {}
-    trackedChar = char
 
-    originalName = char.Name
-    originalDisplayName = char:GetAttribute("DisplayName")
-    originalHumanoid = char:FindFirstChildOfClass("Humanoid")
-    originalRoot = char:FindFirstChild("HumanoidRootPart")
+    if not char:FindFirstChildOfClass("Humanoid") then
+        char:WaitForChild("Humanoid", 5)
+    end
+    if not char:FindFirstChild("HumanoidRootPart") then
+        char:WaitForChild("HumanoidRootPart", 5)
+    end
+    task.wait(0.2)
 
-    if not originalHumanoid then
-        originalHumanoid = char:WaitForChild("Humanoid", 5)
-    end
-    if not originalRoot then
-        originalRoot = char:WaitForChild("HumanoidRootPart", 5)
-    end
+    originalAvatar = snapshotAvatar(char)
 
     charConnections[#charConnections + 1] = char:GetPropertyChangedSignal("Name"):Connect(function()
-        checkCharacterStructure(char)
+        checkAvatar(char)
     end)
 
     charConnections[#charConnections + 1] = char:GetAttributeChangedSignal("DisplayName"):Connect(function()
-        checkCharacterStructure(char)
+        checkAvatar(char)
     end)
 
     charConnections[#charConnections + 1] = char.ChildAdded:Connect(function(child)
         if not antiMorph then return end
-        if child:IsA("Humanoid") and originalHumanoid and originalHumanoid.Parent then
-            logAlert("new humanoid added while old still exists", "severe")
-        end
-        if child.Name == "HumanoidRootPart" and originalRoot and originalRoot.Parent then
-            logAlert("new rootpart added while old still exists", "warn")
-        end
-        checkCharacterStructure(char)
+        checkAvatar(char)
     end)
 
     charConnections[#charConnections + 1] = char.ChildRemoved:Connect(function(child)
         if not antiMorph then return end
-        if child:IsA("Humanoid") then
-            logAlert("humanoid removed", "severe")
-        end
-        if child.Name == "HumanoidRootPart" then
-            logAlert("rootpart removed", "warn")
-        end
+        checkAvatar(char)
     end)
 
-    local hum = originalHumanoid
+    local hum = char:FindFirstChildOfClass("Humanoid")
     if hum then
         charConnections[#charConnections + 1] = hum:GetPropertyChangedSignal("Health"):Connect(function()
             if not antiMorph then return end
             if hum.Health <= 0 then
-                logAlert("humanoid died (health 0)", "info")
+                logAlert("humanoid died", "info")
             end
         end)
     end
@@ -155,6 +188,9 @@ local function setAntiMorph(on)
     if not on then
         for _, c in ipairs(charConnections) do pcall(function() c:Disconnect() end) end
         charConnections = {}
+        originalAvatar = nil
+        pendingHumanoidSwap = false
+        if humanoidSwapTimer then task.cancel(humanoidSwapTimer) humanoidSwapTimer = nil end
     end
     if on and LocalPlayer.Character then
         attachCharacter(LocalPlayer.Character)
@@ -162,6 +198,9 @@ local function setAntiMorph(on)
 end
 
 LocalPlayer.CharacterAdded:Connect(function(char)
+    originalAvatar = nil
+    pendingHumanoidSwap = false
+    if humanoidSwapTimer then task.cancel(humanoidSwapTimer) humanoidSwapTimer = nil end
     if antiMorph then
         task.wait(0.5)
         attachCharacter(char)
@@ -177,8 +216,8 @@ gui.IgnoreGuiInset = true
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 280, 0, 360)
-main.Position = UDim2.new(0.5, -140, 0.5, -180)
+main.Size = UDim2.new(0, 280, 0, 380)
+main.Position = UDim2.new(0.5, -140, 0.5, -190)
 main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
 main.BorderSizePixel = 0
 main.Active = true
@@ -331,7 +370,7 @@ makeToggle("Auto Kill on Morph", false, function(v)
 end)
 
 local logBox = Instance.new("ScrollingFrame")
-logBox.Size = UDim2.new(1, 0, 0, 160)
+logBox.Size = UDim2.new(1, 0, 0, 170)
 logBox.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
 logBox.BorderSizePixel = 0
 logBox.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -354,7 +393,6 @@ local function refreshLog()
     if #morphAlerts == 0 then
         local empty = Instance.new("TextLabel")
         empty.Size = UDim2.new(1, -10, 0, 20)
-        empty.Position = UDim2.new(0, 5, 0, 0)
         empty.BackgroundTransparency = 1
         empty.Font = Enum.Font.Code
         empty.Text = "no alerts"
@@ -368,7 +406,6 @@ local function refreshLog()
         local a = morphAlerts[i]
         local lbl = Instance.new("TextLabel")
         lbl.Size = UDim2.new(1, -10, 0, 18)
-        lbl.Position = UDim2.new(0, 5, 0, 0)
         lbl.BackgroundTransparency = 1
         lbl.Font = Enum.Font.Code
         lbl.Text = "[" .. a.Severity:upper() .. "] " .. a.Reason
@@ -377,6 +414,7 @@ local function refreshLog()
             or Color3.fromRGB(180, 180, 180)
         lbl.TextSize = 11
         lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextWrapped = true
         lbl.Parent = logBox
     end
 end
