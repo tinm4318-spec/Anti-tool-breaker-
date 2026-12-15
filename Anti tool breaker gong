@@ -1,1016 +1,411 @@
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
-
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-for _, name in ipairs({"RotoolUi", "RotoolHandlesGui"}) do
-    local old = PlayerGui:FindFirstChild(name)
-    if old then old:Destroy() end
-end
-local oldHandles = workspace:FindFirstChild("RotoolHandles")
-if oldHandles then oldHandles:Destroy() end
-local oldTool = LocalPlayer.Backpack:FindFirstChild("Rotool")
-if oldTool then oldTool:Destroy() end
-if LocalPlayer.Character then
-    local oldCharTool = LocalPlayer.Character:FindFirstChild("Rotool")
-    if oldCharTool then oldCharTool:Destroy() end
-end
+local old = PlayerGui:FindFirstChild("AntiMorphUI")
+if old then old:Destroy() end
 
--- ============ State ============
-local selectedPart = nil
-local mode = "Rotate"
-local stepAngle = 15
-local stepMove = 0.5
-local locked = false
-local arrowsOn = true
+local antiMorph = false
+local autoKill = false
+local morphAlerts = {}
+local charConnections = {}
+local trackedChar = nil
+local originalHumanoid = nil
+local originalRoot = nil
+local originalName = nil
+local originalDisplayName = nil
 
--- ============ Rotool Tool ============
-local Rotool = Instance.new("Tool")
-Rotool.Grip = CFrame.new()
-Rotool.Name = "Rotool"
-Rotool.ToolTip = "Rotool — precision rotation and movement"
-Rotool.CanBeDropped = false
-Rotool.RequiresHandle = true
+local MORPH_BLACKLIST = {
+    "Enlightened", "Void", "Ghost", "Loading...", "R6", "R15"
+}
 
-local Handle = Instance.new("Part")
-Handle.Size = Vector3.new(1, 1, 1)
-Handle.Transparency = 1
-Handle.CanCollide = false
-Handle.CanQuery = false
-Handle.CanTouch = false
-Handle.Massless = true
-Handle.Name = "Handle"
-
-local EventHorizon = Instance.new("Part")
-EventHorizon.Name = "EventHorizon"
-EventHorizon.Shape = Enum.PartType.Ball
-EventHorizon.Size = Vector3.new(0.5, 0.5, 0.5)
-EventHorizon.Material = Enum.Material.SmoothPlastic
-EventHorizon.Color = Color3.fromRGB(2, 2, 4)
-EventHorizon.Anchored = false
-EventHorizon.CanCollide = false
-EventHorizon.CanQuery = false
-EventHorizon.CanTouch = false
-EventHorizon.Massless = true
-
-local PhotonRing = Instance.new("Part")
-PhotonRing.Name = "PhotonRing"
-PhotonRing.Shape = Enum.PartType.Cylinder
-PhotonRing.Size = Vector3.new(0.02, 0.7, 0.7)
-PhotonRing.Material = Enum.Material.Neon
-PhotonRing.Color = Color3.fromRGB(255, 245, 215)
-PhotonRing.Transparency = 1
-PhotonRing.Anchored = true
-PhotonRing.CanCollide = false
-PhotonRing.CanQuery = false
-PhotonRing.CanTouch = false
-PhotonRing.CastShadow = false
-PhotonRing.Massless = true
-
-local DiskHot = Instance.new("Part")
-DiskHot.Name = "DiskHot"
-DiskHot.Shape = Enum.PartType.Cylinder
-DiskHot.Size = Vector3.new(0.03, 0.9, 0.9)
-DiskHot.Material = Enum.Material.Neon
-DiskHot.Color = Color3.fromRGB(255, 235, 165)
-DiskHot.Transparency = 1
-DiskHot.Anchored = true
-DiskHot.CanCollide = false
-DiskHot.CanQuery = false
-DiskHot.CanTouch = false
-DiskHot.CastShadow = false
-DiskHot.Massless = true
-
-local DiskWarm = Instance.new("Part")
-DiskWarm.Name = "DiskWarm"
-DiskWarm.Shape = Enum.PartType.Cylinder
-DiskWarm.Size = Vector3.new(0.04, 1.2, 1.2)
-DiskWarm.Material = Enum.Material.Neon
-DiskWarm.Color = Color3.fromRGB(255, 180, 80)
-DiskWarm.Transparency = 1
-DiskWarm.Anchored = true
-DiskWarm.CanCollide = false
-DiskWarm.CanQuery = false
-DiskWarm.CanTouch = false
-DiskWarm.CastShadow = false
-DiskWarm.Massless = true
-
-local DiskCool = Instance.new("Part")
-DiskCool.Name = "DiskCool"
-DiskCool.Shape = Enum.PartType.Cylinder
-DiskCool.Size = Vector3.new(0.05, 1.5, 1.5)
-DiskCool.Material = Enum.Material.Neon
-DiskCool.Color = Color3.fromRGB(245, 130, 45)
-DiskCool.Transparency = 1
-DiskCool.Anchored = true
-DiskCool.CanCollide = false
-DiskCool.CanQuery = false
-DiskCool.CanTouch = false
-DiskCool.CastShadow = false
-DiskCool.Massless = true
-
-local DiskOuter = Instance.new("Part")
-DiskOuter.Name = "DiskOuter"
-DiskOuter.Shape = Enum.PartType.Cylinder
-DiskOuter.Size = Vector3.new(0.06, 1.8, 1.8)
-DiskOuter.Material = Enum.Material.Neon
-DiskOuter.Color = Color3.fromRGB(200, 85, 25)
-DiskOuter.Transparency = 1
-DiskOuter.Anchored = true
-DiskOuter.CanCollide = false
-DiskOuter.CanQuery = false
-DiskOuter.CanTouch = false
-DiskOuter.CastShadow = false
-DiskOuter.Massless = true
-
-local LensTop = Instance.new("Part")
-LensTop.Name = "LensTop"
-LensTop.Shape = Enum.PartType.Cylinder
-LensTop.Size = Vector3.new(0.03, 1.1, 1.1)
-LensTop.Material = Enum.Material.Neon
-LensTop.Color = Color3.fromRGB(255, 200, 110)
-LensTop.Transparency = 1
-LensTop.Anchored = true
-LensTop.CanCollide = false
-LensTop.CanQuery = false
-LensTop.CanTouch = false
-LensTop.CastShadow = false
-LensTop.Massless = true
-
-local LensBot = Instance.new("Part")
-LensBot.Name = "LensBot"
-LensBot.Shape = Enum.PartType.Cylinder
-LensBot.Size = Vector3.new(0.03, 1.35, 1.35)
-LensBot.Material = Enum.Material.Neon
-LensBot.Color = Color3.fromRGB(240, 155, 65)
-LensBot.Transparency = 1
-LensBot.Anchored = true
-LensBot.CanCollide = false
-LensBot.CanQuery = false
-LensBot.CanTouch = false
-LensBot.CastShadow = false
-LensBot.Massless = true
-
-local Halo1 = Instance.new("Part")
-Halo1.Name = "Halo1"
-Halo1.Shape = Enum.PartType.Cylinder
-Halo1.Size = Vector3.new(0.025, 2.1, 2.1)
-Halo1.Material = Enum.Material.Neon
-Halo1.Color = Color3.fromRGB(180, 80, 25)
-Halo1.Transparency = 1
-Halo1.Anchored = true
-Halo1.CanCollide = false
-Halo1.CanQuery = false
-Halo1.CanTouch = false
-Halo1.CastShadow = false
-Halo1.Massless = true
-
-local Halo2 = Instance.new("Part")
-Halo2.Name = "Halo2"
-Halo2.Shape = Enum.PartType.Cylinder
-Halo2.Size = Vector3.new(0.02, 2.4, 2.4)
-Halo2.Material = Enum.Material.Neon
-Halo2.Color = Color3.fromRGB(140, 60, 18)
-Halo2.Transparency = 1
-Halo2.Anchored = true
-Halo2.CanCollide = false
-Halo2.CanQuery = false
-Halo2.CanTouch = false
-Halo2.CastShadow = false
-Halo2.Massless = true
-
-local PointLight = Instance.new("PointLight")
-PointLight.Color = Color3.fromRGB(255, 140, 50)
-PointLight.Brightness = 2
-PointLight.Range = 6
-PointLight.Shadows = false
-PointLight.Parent = EventHorizon
-
-Handle.Parent = Rotool
-EventHorizon.Parent = Handle
-PhotonRing.Parent = Handle
-DiskHot.Parent = Handle
-DiskWarm.Parent = Handle
-DiskCool.Parent = Handle
-DiskOuter.Parent = Handle
-LensTop.Parent = Handle
-LensBot.Parent = Handle
-Halo1.Parent = Handle
-Halo2.Parent = Handle
-
-local Weld = Instance.new("Weld")
-Weld.Part0 = Handle
-Weld.Part1 = EventHorizon
-Weld.C0 = CFrame.new()
-Weld.Parent = Handle
-
--- ============ Handles ============
-local RotoolHandles = Instance.new("Folder")
-RotoolHandles.Name = "RotoolHandles"
-RotoolHandles.Parent = workspace
-
-local RotoolHandlesGui = Instance.new("ScreenGui")
-RotoolHandlesGui.Name = "RotoolHandlesGui"
-RotoolHandlesGui.ResetOnSpawn = false
-RotoolHandlesGui.Parent = PlayerGui
-
-local ArcHandles = Instance.new("ArcHandles")
-ArcHandles.Axes = Axes.new(Enum.Axis.X, Enum.Axis.Y, Enum.Axis.Z)
-ArcHandles.Parent = RotoolHandlesGui
-
-local Handles = Instance.new("Handles")
-Handles.Style = Enum.HandlesStyle.Movement
-Handles.Faces = Faces.new(Enum.NormalId.Right, Enum.NormalId.Left, Enum.NormalId.Top, Enum.NormalId.Bottom, Enum.NormalId.Front, Enum.NormalId.Back)
-Handles.Parent = RotoolHandlesGui
-
-local SelectionBox = Instance.new("SelectionBox")
-SelectionBox.LineThickness = 0.05
-SelectionBox.SurfaceTransparency = 1
-SelectionBox.Color3 = Color3.fromRGB(245, 185, 65)
-SelectionBox.Parent = PlayerGui
-
-local MoveProxy = Instance.new("Part")
-MoveProxy.Name = "MoveProxy"
-MoveProxy.Size = Vector3.new(3, 3, 3)
-MoveProxy.Transparency = 1
-MoveProxy.Anchored = true
-MoveProxy.CanCollide = false
-MoveProxy.CanQuery = false
-MoveProxy.CanTouch = false
-MoveProxy.CastShadow = false
-MoveProxy.Massless = true
-MoveProxy.CFrame = CFrame.new(0, -10000, 0)
-MoveProxy.Parent = RotoolHandlesGui
-
-local lastMoveProxy = Instance.new("Part")
-lastMoveProxy.Name = "lastMoveProxy"
-lastMoveProxy.Size = Vector3.new(4, 4, 4)
-lastMoveProxy.Transparency = 1
-lastMoveProxy.Anchored = true
-lastMoveProxy.CanCollide = false
-lastMoveProxy.CanQuery = false
-lastMoveProxy.CanTouch = false
-lastMoveProxy.CastShadow = false
-lastMoveProxy.Massless = true
-lastMoveProxy.CFrame = CFrame.new(0, -10000, 0)
-lastMoveProxy.Parent = RotoolHandles
-
--- ============ Main UI ============
-local RotoolUi = Instance.new("ScreenGui")
-RotoolUi.Name = "RotoolUi"
-RotoolUi.Enabled = false
-RotoolUi.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-RotoolUi.ResetOnSpawn = false
-RotoolUi.IgnoreGuiInset = true
-RotoolUi.DisplayOrder = 10
-RotoolUi.Parent = PlayerGui
-
-local Frame = Instance.new("Frame")
-Frame.AnchorPoint = Vector2.new(0.5, 0)
-Frame.Position = UDim2.new(0.5, 0, 0.04, 0)
-Frame.Size = UDim2.new(0, 260, 0, 375)
-Frame.BackgroundColor3 = Color3.fromRGB(46, 32, 18)
-Frame.BorderSizePixel = 0
-Frame.Active = true
-Frame.Parent = RotoolUi
-Frame.Draggable = true
-
-Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 18)
-local UIGradient = Instance.new("UIGradient")
-UIGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 32, 18)), ColorSequenceKeypoint.new(1, Color3.fromRGB(28, 18, 10)) })
-UIGradient.Rotation = 90
-UIGradient.Parent = Frame
-
-local UIStroke = Instance.new("UIStroke")
-UIStroke.Color = Color3.fromRGB(90, 66, 40)
-UIStroke.Thickness = 1
-UIStroke.Transparency = 0.15
-UIStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke.Parent = Frame
-
-local Frame2 = Instance.new("Frame")
-Frame2.BackgroundTransparency = 1
-Frame2.Position = UDim2.new(0, 12, 0, 10)
-Frame2.Size = UDim2.new(1, -24, 0, 32)
-Frame2.Parent = Frame
-
-local Frame3 = Instance.new("Frame")
-Frame3.Size = UDim2.new(0, 32, 0, 32)
-Frame3.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-Frame3.BorderSizePixel = 0
-Frame3.ClipsDescendants = true
-Frame3.Parent = Frame2
-Instance.new("UICorner", Frame3).CornerRadius = UDim.new(0, 9)
-local UIGradient2 = Instance.new("UIGradient")
-UIGradient2.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 215, 115)), ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 140, 40)) })
-UIGradient2.Rotation = 135
-UIGradient2.Parent = Frame3
-
-local ImageLabel = Instance.new("ImageLabel")
-ImageLabel.BackgroundTransparency = 1
-ImageLabel.Size = UDim2.new(1, 0, 1, 0)
-ImageLabel.Image = "rbxthumb://type=Asset&id=9328294979&w=150&h=150"
-ImageLabel.ScaleType = Enum.ScaleType.Crop
-ImageLabel.Parent = Frame3
-Instance.new("UICorner", ImageLabel).CornerRadius = UDim.new(0, 9)
-
-local TextLabel = Instance.new("TextLabel")
-TextLabel.BackgroundTransparency = 1
-TextLabel.Position = UDim2.new(0, 40, 0, 0)
-TextLabel.Size = UDim2.new(1, -40, 0, 18)
-TextLabel.Font = Enum.Font.GothamBold
-TextLabel.Text = "Rotool"
-TextLabel.TextColor3 = Color3.fromRGB(252, 242, 226)
-TextLabel.TextSize = 15
-TextLabel.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel.Parent = Frame2
-
-local TextLabel2 = Instance.new("TextLabel")
-TextLabel2.BackgroundTransparency = 1
-TextLabel2.Position = UDim2.new(0, 40, 0, 16)
-TextLabel2.Size = UDim2.new(1, -40, 0, 14)
-TextLabel2.Font = Enum.Font.Gotham
-TextLabel2.Text = "Precision rotation & movement"
-TextLabel2.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextLabel2.TextSize = 9
-TextLabel2.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel2.Parent = Frame2
-
-local Frame4 = Instance.new("Frame")
-Frame4.BackgroundColor3 = Color3.fromRGB(90, 66, 40)
-Frame4.BorderSizePixel = 0
-Frame4.Position = UDim2.new(0, 12, 0, 46)
-Frame4.Size = UDim2.new(1, -24, 0, 1)
-Frame4.Parent = Frame
-local UIGradient3 = Instance.new("UIGradient")
-UIGradient3.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) })
-UIGradient3.Parent = Frame4
-
-local lastFrame = Instance.new("Frame")
-lastFrame.BackgroundColor3 = Color3.fromRGB(90, 66, 40)
-lastFrame.BorderSizePixel = 0
-lastFrame.Position = UDim2.new(0, 12, 0, 316)
-lastFrame.Size = UDim2.new(1, -24, 0, 1)
-lastFrame.Parent = Frame
-local lastUIGradient = Instance.new("UIGradient")
-lastUIGradient.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) })
-lastUIGradient.Parent = lastFrame
-
-local TextLabel3 = Instance.new("TextLabel")
-TextLabel3.BackgroundTransparency = 1
-TextLabel3.Position = UDim2.new(0, 12, 0, 50)
-TextLabel3.Size = UDim2.new(1, -24, 0, 14)
-TextLabel3.Font = Enum.Font.Gotham
-TextLabel3.Text = "Select a block to begin"
-TextLabel3.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextLabel3.TextSize = 9
-TextLabel3.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel3.Parent = Frame
-
-local Frame6 = Instance.new("Frame")
-Frame6.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-Frame6.BorderSizePixel = 0
-Frame6.Position = UDim2.new(0, 12, 0, 71)
-Frame6.Size = UDim2.new(0, 3, 0, 9)
-Frame6.Parent = Frame
-Instance.new("UICorner", Frame6).CornerRadius = UDim.new(1, 0)
-
-local TextLabel4 = Instance.new("TextLabel")
-TextLabel4.BackgroundTransparency = 1
-TextLabel4.Position = UDim2.new(0, 20, 0, 70)
-TextLabel4.Size = UDim2.new(1, -32, 0, 11)
-TextLabel4.Font = Enum.Font.GothamBold
-TextLabel4.Text = "Mode"
-TextLabel4.TextColor3 = Color3.fromRGB(245, 185, 65)
-TextLabel4.TextSize = 8
-TextLabel4.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel4.Parent = Frame
-
-local TextButton = Instance.new("TextButton")
-TextButton.Position = UDim2.new(0, 12, 0, 84)
-TextButton.Size = UDim2.new(0.5, -16, 0, 26)
-TextButton.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-TextButton.BorderSizePixel = 0
-TextButton.Font = Enum.Font.GothamBold
-TextButton.Text = "Move"
-TextButton.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextButton.TextSize = 9
-TextButton.AutoButtonColor = false
-TextButton.Parent = Frame
-Instance.new("UICorner", TextButton).CornerRadius = UDim.new(0, 8)
-local UIStroke2 = Instance.new("UIStroke")
-UIStroke2.Color = Color3.fromRGB(90, 66, 40)
-UIStroke2.Thickness = 1
-UIStroke2.Transparency = 0.5
-UIStroke2.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke2.Parent = TextButton
-
-local TextButton2 = Instance.new("TextButton")
-TextButton2.Position = UDim2.new(0, 132, 0, 84)
-TextButton2.Size = UDim2.new(0.5, -16, 0, 26)
-TextButton2.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-TextButton2.BorderSizePixel = 0
-TextButton2.Font = Enum.Font.GothamBold
-TextButton2.Text = "Rotate"
-TextButton2.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextButton2.TextSize = 9
-TextButton2.AutoButtonColor = false
-TextButton2.Parent = Frame
-Instance.new("UICorner", TextButton2).CornerRadius = UDim.new(0, 8)
-local UIStroke3 = Instance.new("UIStroke")
-UIStroke3.Color = Color3.fromRGB(90, 66, 40)
-UIStroke3.Thickness = 1
-UIStroke3.Transparency = 0.5
-UIStroke3.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke3.Parent = TextButton2
-
-TextButton2.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-TextButton2.TextColor3 = Color3.fromRGB(35, 18, 0)
-UIStroke3.Color = Color3.fromRGB(255, 215, 115)
-UIStroke3.Transparency = 0.3
-
-for _, v in ipairs({
-    { xScale = 0, xOffset = 12, text = "Angle (deg)" },
-    { xScale = 0.5, xOffset = 2, text = "Move (studs)" },
-}) do
-    local TextLabel5 = Instance.new("TextLabel")
-    TextLabel5.BackgroundTransparency = 1
-    TextLabel5.Position = UDim2.new(v.xScale, v.xOffset, 0, 116)
-    TextLabel5.Size = UDim2.new(0.5, -16, 0, 11)
-    TextLabel5.Font = Enum.Font.Gotham
-    TextLabel5.Text = v.text
-    TextLabel5.TextColor3 = Color3.fromRGB(175, 152, 122)
-    TextLabel5.TextSize = 8
-    TextLabel5.TextXAlignment = Enum.TextXAlignment.Left
-    TextLabel5.Parent = Frame
-end
-
-local Frame7 = Instance.new("Frame")
-Frame7.Position = UDim2.new(0, 12, 0, 128)
-Frame7.Size = UDim2.new(0.5, -16, 0, 28)
-Frame7.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-Frame7.BorderSizePixel = 0
-Frame7.Parent = Frame
-Instance.new("UICorner", Frame7).CornerRadius = UDim.new(0, 8)
-local UIStroke4 = Instance.new("UIStroke")
-UIStroke4.Color = Color3.fromRGB(90, 66, 40)
-UIStroke4.Thickness = 1
-UIStroke4.Parent = Frame7
-
-local TextBox = Instance.new("TextBox")
-TextBox.BackgroundTransparency = 1
-TextBox.Position = UDim2.new(0, 10, 0, 0)
-TextBox.Size = UDim2.new(1, -20, 1, 0)
-TextBox.Font = Enum.Font.GothamMedium
-TextBox.PlaceholderText = "15"
-TextBox.PlaceholderColor3 = Color3.fromRGB(120, 100, 78)
-TextBox.Text = ""
-TextBox.TextColor3 = Color3.fromRGB(252, 242, 226)
-TextBox.TextSize = 11
-TextBox.TextXAlignment = Enum.TextXAlignment.Left
-TextBox.ClearTextOnFocus = false
-TextBox.Parent = Frame7
-
-local Frame8 = Instance.new("Frame")
-Frame8.Position = UDim2.new(0, 132, 0, 128)
-Frame8.Size = UDim2.new(0.5, -16, 0, 28)
-Frame8.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-Frame8.BorderSizePixel = 0
-Frame8.Parent = Frame
-Instance.new("UICorner", Frame8).CornerRadius = UDim.new(0, 8)
-local UIStroke5 = Instance.new("UIStroke")
-UIStroke5.Color = Color3.fromRGB(90, 66, 40)
-UIStroke5.Thickness = 1
-UIStroke5.Parent = Frame8
-
-local TextBox2 = Instance.new("TextBox")
-TextBox2.BackgroundTransparency = 1
-TextBox2.Position = UDim2.new(0, 10, 0, 0)
-TextBox2.Size = UDim2.new(1, -20, 1, 0)
-TextBox2.Font = Enum.Font.GothamMedium
-TextBox2.PlaceholderText = "0.5"
-TextBox2.PlaceholderColor3 = Color3.fromRGB(120, 100, 78)
-TextBox2.Text = ""
-TextBox2.TextColor3 = Color3.fromRGB(252, 242, 226)
-TextBox2.TextSize = 11
-TextBox2.TextXAlignment = Enum.TextXAlignment.Left
-TextBox2.ClearTextOnFocus = false
-TextBox2.Parent = Frame8
-
-local TextLabel7 = Instance.new("TextLabel")
-TextLabel7.BackgroundTransparency = 1
-TextLabel7.Position = UDim2.new(0, 12, 0, 162)
-TextLabel7.Size = UDim2.new(1, -24, 0, 11)
-TextLabel7.Font = Enum.Font.Gotham
-TextLabel7.Text = "Step: 15° / 0.5 studs"
-TextLabel7.TextColor3 = Color3.fromRGB(120, 100, 78)
-TextLabel7.TextSize = 8
-TextLabel7.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel7.Parent = Frame
-
-local Frame9 = Instance.new("Frame")
-Frame9.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-Frame9.BorderSizePixel = 0
-Frame9.Position = UDim2.new(0, 12, 0, 181)
-Frame9.Size = UDim2.new(0, 3, 0, 9)
-Frame9.Parent = Frame
-Instance.new("UICorner", Frame9).CornerRadius = UDim.new(1, 0)
-
-local TextLabel8 = Instance.new("TextLabel")
-TextLabel8.BackgroundTransparency = 1
-TextLabel8.Position = UDim2.new(0, 20, 0, 180)
-TextLabel8.Size = UDim2.new(1, -32, 0, 11)
-TextLabel8.Font = Enum.Font.GothamBold
-TextLabel8.Text = "Exact Rotation (X, Y, Z)"
-TextLabel8.TextColor3 = Color3.fromRGB(245, 185, 65)
-TextLabel8.TextSize = 8
-TextLabel8.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel8.Parent = Frame
-
-local Frame10 = Instance.new("Frame")
-Frame10.BackgroundTransparency = 1
-Frame10.Position = UDim2.new(0, 12, 0, 194)
-Frame10.Size = UDim2.new(1, -24, 0, 28)
-Frame10.Parent = Frame
-local UIListLayout = Instance.new("UIListLayout")
-UIListLayout.FillDirection = Enum.FillDirection.Horizontal
-UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-UIListLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-UIListLayout.Padding = UDim.new(0, 0)
-UIListLayout.Parent = Frame10
-
-local function makeAxisBox(placeholder, order)
-    local f = Instance.new("Frame")
-    f.LayoutOrder = order
-    f.Size = UDim2.new(0.33333333333333331, -10, 1, 0)
-    f.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-    f.BorderSizePixel = 0
-    f.Parent = Frame10
-    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 8)
-    local s = Instance.new("UIStroke")
-    s.Color = Color3.fromRGB(90, 66, 40)
-    s.Thickness = 1
-    s.Parent = f
-    local tb = Instance.new("TextBox")
-    tb.BackgroundTransparency = 1
-    tb.Position = UDim2.new(0, 4, 0, 0)
-    tb.Size = UDim2.new(1, -8, 1, 0)
-    tb.Font = Enum.Font.GothamMedium
-    tb.PlaceholderText = placeholder
-    tb.PlaceholderColor3 = Color3.fromRGB(120, 100, 78)
-    tb.Text = ""
-    tb.TextColor3 = Color3.fromRGB(252, 242, 226)
-    tb.TextSize = 11
-    tb.TextXAlignment = Enum.TextXAlignment.Center
-    tb.ClearTextOnFocus = false
-    tb.Parent = f
-    return tb
-end
-
-local TextBox3 = makeAxisBox("X", 1)
-local comma1 = Instance.new("TextLabel")
-comma1.LayoutOrder = 2
-comma1.BackgroundTransparency = 1
-comma1.Size = UDim2.new(0, 14, 1, 0)
-comma1.Font = Enum.Font.GothamBold
-comma1.Text = ","
-comma1.TextColor3 = Color3.fromRGB(175, 152, 122)
-comma1.TextSize = 13
-comma1.TextXAlignment = Enum.TextXAlignment.Center
-comma1.TextYAlignment = Enum.TextYAlignment.Center
-comma1.Parent = Frame10
-
-local TextBox4 = makeAxisBox("Y", 3)
-local comma2 = Instance.new("TextLabel")
-comma2.LayoutOrder = 4
-comma2.BackgroundTransparency = 1
-comma2.Size = UDim2.new(0, 14, 1, 0)
-comma2.Font = Enum.Font.GothamBold
-comma2.Text = ","
-comma2.TextColor3 = Color3.fromRGB(175, 152, 122)
-comma2.TextSize = 13
-comma2.TextXAlignment = Enum.TextXAlignment.Center
-comma2.TextYAlignment = Enum.TextYAlignment.Center
-comma2.Parent = Frame10
-
-local TextBox5 = makeAxisBox("Z", 5)
-
-local TextLabel11 = Instance.new("TextLabel")
-TextLabel11.BackgroundTransparency = 1
-TextLabel11.Position = UDim2.new(0, 12, 0, 228)
-TextLabel11.Size = UDim2.new(1, -24, 0, 11)
-TextLabel11.Font = Enum.Font.Gotham
-TextLabel11.Text = "Type any angle"
-TextLabel11.TextColor3 = Color3.fromRGB(120, 100, 78)
-TextLabel11.TextSize = 8
-TextLabel11.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel11.Parent = Frame
-
-local TextButton3 = Instance.new("TextButton")
-TextButton3.Position = UDim2.new(0, 12, 0, 246)
-TextButton3.Size = UDim2.new(0.5, -16, 0, 28)
-TextButton3.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-TextButton3.BorderSizePixel = 0
-TextButton3.Font = Enum.Font.GothamBold
-TextButton3.Text = "Confirm"
-TextButton3.TextColor3 = Color3.fromRGB(35, 18, 0)
-TextButton3.TextSize = 9
-TextButton3.AutoButtonColor = false
-TextButton3.Parent = Frame
-Instance.new("UICorner", TextButton3).CornerRadius = UDim.new(0, 8)
-local UIStroke9 = Instance.new("UIStroke")
-UIStroke9.Color = Color3.fromRGB(200, 140, 40)
-UIStroke9.Thickness = 1
-UIStroke9.Transparency = 0.3
-UIStroke9.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke9.Parent = TextButton3
-local UIGradient5 = Instance.new("UIGradient")
-UIGradient5.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 215, 115)), ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 140, 40)) })
-UIGradient5.Rotation = 90
-UIGradient5.Parent = TextButton3
-
-local TextButton4 = Instance.new("TextButton")
-TextButton4.Position = UDim2.new(0, 132, 0, 246)
-TextButton4.Size = UDim2.new(0.5, -16, 0, 28)
-TextButton4.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-TextButton4.BorderSizePixel = 0
-TextButton4.Font = Enum.Font.GothamBold
-TextButton4.Text = "Cancel"
-TextButton4.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextButton4.TextSize = 9
-TextButton4.AutoButtonColor = false
-TextButton4.Parent = Frame
-Instance.new("UICorner", TextButton4).CornerRadius = UDim.new(0, 8)
-local UIStroke10 = Instance.new("UIStroke")
-UIStroke10.Color = Color3.fromRGB(90, 66, 40)
-UIStroke10.Thickness = 1
-UIStroke10.Transparency = 0.5
-UIStroke10.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke10.Parent = TextButton4
-
-local TextButton5 = Instance.new("TextButton")
-TextButton5.Position = UDim2.new(0, 12, 0, 282)
-TextButton5.Size = UDim2.new(0, 76, 0, 24)
-TextButton5.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-TextButton5.BorderSizePixel = 0
-TextButton5.Font = Enum.Font.GothamBold
-TextButton5.Text = "Lock: Off"
-TextButton5.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextButton5.TextSize = 8
-TextButton5.AutoButtonColor = false
-TextButton5.Parent = Frame
-Instance.new("UICorner", TextButton5).CornerRadius = UDim.new(0, 8)
-local UIStroke11 = Instance.new("UIStroke")
-UIStroke11.Color = Color3.fromRGB(90, 66, 40)
-UIStroke11.Thickness = 1
-UIStroke11.Transparency = 0.5
-UIStroke11.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke11.Parent = TextButton5
-
-local TextButton6 = Instance.new("TextButton")
-TextButton6.Position = UDim2.new(0, 92, 0, 282)
-TextButton6.Size = UDim2.new(0, 76, 0, 24)
-TextButton6.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-TextButton6.BorderSizePixel = 0
-TextButton6.Font = Enum.Font.GothamBold
-TextButton6.Text = "Arrows: On"
-TextButton6.TextColor3 = Color3.fromRGB(35, 18, 0)
-TextButton6.TextSize = 8
-TextButton6.AutoButtonColor = false
-TextButton6.Parent = Frame
-Instance.new("UICorner", TextButton6).CornerRadius = UDim.new(0, 8)
-local UIStroke12 = Instance.new("UIStroke")
-UIStroke12.Color = Color3.fromRGB(200, 140, 40)
-UIStroke12.Thickness = 1
-UIStroke12.Transparency = 0.3
-UIStroke12.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke12.Parent = TextButton6
-
-local TextButton7 = Instance.new("TextButton")
-TextButton7.Position = UDim2.new(0, 172, 0, 282)
-TextButton7.Size = UDim2.new(0, 76, 0, 24)
-TextButton7.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-TextButton7.BorderSizePixel = 0
-TextButton7.Font = Enum.Font.GothamBold
-TextButton7.Text = "Timestop"
-TextButton7.TextColor3 = Color3.fromRGB(175, 152, 122)
-TextButton7.TextSize = 8
-TextButton7.AutoButtonColor = false
-TextButton7.Parent = Frame
-Instance.new("UICorner", TextButton7).CornerRadius = UDim.new(0, 8)
-local UIStroke13 = Instance.new("UIStroke")
-UIStroke13.Color = Color3.fromRGB(90, 66, 40)
-UIStroke13.Thickness = 1
-UIStroke13.Transparency = 0.5
-UIStroke13.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-UIStroke13.Parent = TextButton7
-
-local TextLabel12 = Instance.new("TextLabel")
-TextLabel12.BackgroundTransparency = 1
-TextLabel12.Position = UDim2.new(0, 12, 0, 322)
-TextLabel12.Size = UDim2.new(1, -24, 0, 13)
-TextLabel12.Font = Enum.Font.GothamBold
-TextLabel12.Text = "Made by Echo & Hotdogn"
-TextLabel12.TextColor3 = Color3.fromRGB(245, 185, 65)
-TextLabel12.TextSize = 9
-TextLabel12.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel12.Parent = Frame
-
-local TextLabel13 = Instance.new("TextLabel")
-TextLabel13.BackgroundTransparency = 1
-TextLabel13.Position = UDim2.new(0, 12, 0, 338)
-TextLabel13.Size = UDim2.new(1, -24, 0, 11)
-TextLabel13.Font = Enum.Font.Gotham
-TextLabel13.Text = "Rotool"
-TextLabel13.TextColor3 = Color3.fromRGB(120, 100, 78)
-TextLabel13.TextSize = 8
-TextLabel13.TextXAlignment = Enum.TextXAlignment.Left
-TextLabel13.Parent = Frame
-
--- ============ Logic ============
-local function updateModeButtons()
-    if mode == "Rotate" then
-        TextButton2.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-        TextButton2.TextColor3 = Color3.fromRGB(35, 18, 0)
-        UIStroke3.Color = Color3.fromRGB(255, 215, 115)
-        UIStroke3.Transparency = 0.3
-        TextButton.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-        TextButton.TextColor3 = Color3.fromRGB(175, 152, 122)
-        UIStroke2.Color = Color3.fromRGB(90, 66, 40)
-        UIStroke2.Transparency = 0.5
-        ArcHandles.Adornee = selectedPart
-        Handles.Adornee = nil
-    else
-        TextButton.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-        TextButton.TextColor3 = Color3.fromRGB(35, 18, 0)
-        UIStroke2.Color = Color3.fromRGB(255, 215, 115)
-        UIStroke2.Transparency = 0.3
-        TextButton2.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-        TextButton2.TextColor3 = Color3.fromRGB(175, 152, 122)
-        UIStroke3.Color = Color3.fromRGB(90, 66, 40)
-        UIStroke3.Transparency = 0.5
-        Handles.Adornee = selectedPart
-        ArcHandles.Adornee = nil
+local function isBlacklistedName(n)
+    for _, v in ipairs(MORPH_BLACKLIST) do
+        if n == v then return true end
     end
+    return false
 end
 
-TextButton.MouseButton1Click:Connect(function()
-    mode = "Move"
-    updateModeButtons()
-end)
-
-TextButton2.MouseButton1Click:Connect(function()
-    mode = "Rotate"
-    updateModeButtons()
-end)
-
-TextBox.FocusLost:Connect(function()
-    local n = tonumber(TextBox.Text)
-    if n then
-        stepAngle = n
-        TextLabel7.Text = "Step: " .. stepAngle .. "° / " .. stepMove .. " studs"
-    end
-end)
-
-TextBox2.FocusLost:Connect(function()
-    local n = tonumber(TextBox2.Text)
-    if n then
-        stepMove = n
-        TextLabel7.Text = "Step: " .. stepAngle .. "° / " .. stepMove .. " studs"
-    end
-end)
-
-local function getAxisValue(tb)
-    return tonumber(tb.Text) or 0
-end
-
-TextButton3.MouseButton1Click:Connect(function()
-    if not selectedPart then return end
-    local rx = math.rad(getAxisValue(TextBox3))
-    local ry = math.rad(getAxisValue(TextBox4))
-    local rz = math.rad(getAxisValue(TextBox5))
-    local base = selectedPart.CFrame
-    local rotOnly = base - base.Position
-    local newRot = CFrame.Angles(rx, ry, rz)
-    selectedPart.CFrame = CFrame.new(base.Position) * (rotOnly * newRot)
-    pcall(function()
-        selectedPart.AssemblyLinearVelocity = Vector3.zero
-        selectedPart.AssemblyAngularVelocity = Vector3.zero
-    end)
-end)
-
-TextButton4.MouseButton1Click:Connect(function()
-    TextBox3.Text = ""
-    TextBox4.Text = ""
-    TextBox5.Text = ""
-    ArcHandles.Adornee = nil
-    Handles.Adornee = nil
-    SelectionBox.Adornee = nil
-    selectedPart = nil
-    TextLabel3.Text = "Select a block to begin"
-    TextLabel3.TextColor3 = Color3.fromRGB(175, 152, 122)
-end)
-
-TextButton5.MouseButton1Click:Connect(function()
-    locked = not locked
-    if locked then
-        TextButton5.Text = "Lock: On"
-        TextButton5.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-        TextButton5.TextColor3 = Color3.fromRGB(35, 18, 0)
-        UIStroke11.Color = Color3.fromRGB(200, 140, 40)
-        UIStroke11.Transparency = 0.3
-    else
-        TextButton5.Text = "Lock: Off"
-        TextButton5.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-        TextButton5.TextColor3 = Color3.fromRGB(175, 152, 122)
-        UIStroke11.Color = Color3.fromRGB(90, 66, 40)
-        UIStroke11.Transparency = 0.5
-    end
-end)
-
-TextButton6.MouseButton1Click:Connect(function()
-    arrowsOn = not arrowsOn
-    if arrowsOn then
-        TextButton6.Text = "Arrows: On"
-        TextButton6.BackgroundColor3 = Color3.fromRGB(245, 185, 65)
-        TextButton6.TextColor3 = Color3.fromRGB(35, 18, 0)
-        UIStroke12.Color = Color3.fromRGB(200, 140, 40)
-        UIStroke12.Transparency = 0.3
-    else
-        TextButton6.Text = "Arrows: Off"
-        TextButton6.BackgroundColor3 = Color3.fromRGB(60, 42, 24)
-        TextButton6.TextColor3 = Color3.fromRGB(175, 152, 122)
-        UIStroke12.Color = Color3.fromRGB(90, 66, 40)
-        UIStroke12.Transparency = 0.5
-    end
-end)
-
-TextButton7.MouseButton1Click:Connect(function()
-    local bp = LocalPlayer:FindFirstChild("Backpack")
+local function killSelf()
     local char = LocalPlayer.Character
-    if bp then
-        for _, t in ipairs(bp:GetChildren()) do
-            if t:IsA("Tool") and (t.Name == "DaggerOfShatteredDimensions" or t.Name == "Timestop" or t.Name == "TimeStop" or t.Name == "The World") then
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if hum then
-                    pcall(function() hum:EquipTool(t) end)
-                    task.wait(0.1)
-                    pcall(function() t:Activate() end)
-                end
-                break
-            end
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.Health = 0 end
+    pcall(function() char:BreakJoints() end)
+end
+
+local function logAlert(reason, severity)
+    local alert = {
+        Time = os.clock(),
+        Reason = reason,
+        Severity = severity or "info",
+    }
+    table.insert(morphAlerts, alert)
+    if #morphAlerts > 50 then table.remove(morphAlerts, 1) end
+    print("[AntiMorph]", severity or "info", reason)
+    if autoKill and (severity == "severe" or severity == "warn") then
+        task.spawn(function()
+            killSelf()
+        end)
+    end
+    return alert
+end
+
+local function checkCharacterStructure(char)
+    if not antiMorph or not char then return end
+
+    if originalName and char.Name ~= originalName then
+        if isBlacklistedName(char.Name) then
+            logAlert("name became blacklisted: " .. char.Name, "severe")
+        else
+            logAlert("name changed: " .. originalName .. " -> " .. char.Name, "warn")
         end
     end
+
+    local disp = char:GetAttribute("DisplayName")
+    if disp and originalDisplayName and disp ~= originalDisplayName then
+        if isBlacklistedName(disp) then
+            logAlert("displayname became blacklisted: " .. disp, "severe")
+        else
+            logAlert("displayname changed: " .. originalDisplayName .. " -> " .. disp, "warn")
+        end
+    end
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum ~= originalHumanoid then
+        if originalHumanoid and originalHumanoid.Parent then
+            logAlert("humanoid replaced", "severe")
+        else
+            logAlert("humanoid missing", "severe")
+        end
+        originalHumanoid = hum
+    end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if root ~= originalRoot then
+        if originalRoot and originalRoot.Parent then
+            logAlert("rootpart replaced", "warn")
+        else
+            logAlert("rootpart missing", "warn")
+        end
+        originalRoot = root
+    end
+end
+
+local function attachCharacter(char)
+    for _, c in ipairs(charConnections) do pcall(function() c:Disconnect() end) end
+    charConnections = {}
+    trackedChar = char
+
+    originalName = char.Name
+    originalDisplayName = char:GetAttribute("DisplayName")
+    originalHumanoid = char:FindFirstChildOfClass("Humanoid")
+    originalRoot = char:FindFirstChild("HumanoidRootPart")
+
+    if not originalHumanoid then
+        originalHumanoid = char:WaitForChild("Humanoid", 5)
+    end
+    if not originalRoot then
+        originalRoot = char:WaitForChild("HumanoidRootPart", 5)
+    end
+
+    charConnections[#charConnections + 1] = char:GetPropertyChangedSignal("Name"):Connect(function()
+        checkCharacterStructure(char)
+    end)
+
+    charConnections[#charConnections + 1] = char:GetAttributeChangedSignal("DisplayName"):Connect(function()
+        checkCharacterStructure(char)
+    end)
+
+    charConnections[#charConnections + 1] = char.ChildAdded:Connect(function(child)
+        if not antiMorph then return end
+        if child:IsA("Humanoid") and originalHumanoid and originalHumanoid.Parent then
+            logAlert("new humanoid added while old still exists", "severe")
+        end
+        if child.Name == "HumanoidRootPart" and originalRoot and originalRoot.Parent then
+            logAlert("new rootpart added while old still exists", "warn")
+        end
+        checkCharacterStructure(char)
+    end)
+
+    charConnections[#charConnections + 1] = char.ChildRemoved:Connect(function(child)
+        if not antiMorph then return end
+        if child:IsA("Humanoid") then
+            logAlert("humanoid removed", "severe")
+        end
+        if child.Name == "HumanoidRootPart" then
+            logAlert("rootpart removed", "warn")
+        end
+    end)
+
+    local hum = originalHumanoid
+    if hum then
+        charConnections[#charConnections + 1] = hum:GetPropertyChangedSignal("Health"):Connect(function()
+            if not antiMorph then return end
+            if hum.Health <= 0 then
+                logAlert("humanoid died (health 0)", "info")
+            end
+        end)
+    end
+end
+
+local function setAntiMorph(on)
+    antiMorph = on
+    if not on then
+        for _, c in ipairs(charConnections) do pcall(function() c:Disconnect() end) end
+        charConnections = {}
+    end
+    if on and LocalPlayer.Character then
+        attachCharacter(LocalPlayer.Character)
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    if antiMorph then
+        task.wait(0.5)
+        attachCharacter(char)
+    end
 end)
 
--- ============ Block selection + touch rotation ============
-local mouse = LocalPlayer:GetMouse()
+-- ============ GUI ============
+local gui = Instance.new("ScreenGui")
+gui.Name = "AntiMorphUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+gui.IgnoreGuiInset = true
+gui.Parent = PlayerGui
 
-local isTouchDragging = false
-local touchStartPos = nil
-local touchStartCFrame = nil
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 280, 0, 360)
+main.Position = UDim2.new(0.5, -140, 0.5, -180)
+main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(200, 60, 60)
+stroke.Thickness = 1
 
-local function findBrickAt(screenPos)
-    local cam = workspace.CurrentCamera
-    if not cam then return nil end
-    local ray = cam:ScreenPointToRay(screenPos.X, screenPos.Y)
-    local ok, hit = pcall(function()
-        return workspace:Raycast(ray.Origin, ray.Direction * 1000)
-    end)
-    if not ok or not hit then return nil end
-    local part = hit.Instance
-    local bricks = workspace:FindFirstChild("Bricks")
-    if part and bricks and part:IsDescendantOf(bricks) and part:IsA("BasePart") then
-        return part
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, 0, 0, 32)
+bar.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+bar.BorderSizePixel = 0
+bar.Parent = main
+Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 6)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.Code
+title.Text = "ANTI-MORPH"
+title.TextColor3 = Color3.fromRGB(232, 232, 232)
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = bar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 40, 0, 24)
+closeBtn.Position = UDim2.new(1, -46, 0, 4)
+closeBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+closeBtn.Font = Enum.Font.Code
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+closeBtn.TextSize = 12
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = bar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
+closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+local drag, ds, sp
+bar.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        drag, ds, sp = true, i.Position, main.Position
     end
-    return nil
+end)
+UserInputService.InputChanged:Connect(function(i)
+    if drag and (i.UserInputType == Enum.UserInputType.MouseMovement
+    or i.UserInputType == Enum.UserInputType.Touch) then
+        local d = i.Position - ds
+        main.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+    end
+end)
+UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then drag = false end
+end)
+
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, -16, 1, -40)
+body.Position = UDim2.new(0, 8, 0, 36)
+body.BackgroundTransparency = 1
+body.Parent = main
+
+local layout = Instance.new("UIListLayout")
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Padding = UDim.new(0, 6)
+layout.Parent = body
+
+local order = 0
+local function nextOrder() order = order + 1; return order end
+
+local function makeToggle(name, default, onChange)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 28)
+    row.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
+    row.BorderSizePixel = 0
+    row.LayoutOrder = nextOrder()
+    row.Parent = body
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 4)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 1, 0)
+    lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.Code
+    lbl.Text = name
+    lbl.TextColor3 = Color3.fromRGB(232, 232, 232)
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(0, 34, 0, 16)
+    track.Position = UDim2.new(1, -44, 0.5, -8)
+    track.BackgroundColor3 = default and Color3.fromRGB(0, 190, 100) or Color3.fromRGB(90, 90, 90)
+    track.BorderSizePixel = 0
+    track.Parent = row
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 12, 0, 12)
+    knob.Position = default and UDim2.new(0, 20, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
+    knob.BackgroundColor3 = Color3.fromRGB(232, 232, 232)
+    knob.BorderSizePixel = 0
+    knob.Parent = track
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local hit = Instance.new("TextButton")
+    hit.Size = UDim2.new(1, 0, 1, 0)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.Parent = row
+
+    local state = default
+    hit.MouseButton1Click:Connect(function()
+        state = not state
+        track.BackgroundColor3 = state and Color3.fromRGB(0, 190, 100) or Color3.fromRGB(90, 90, 90)
+        knob:TweenPosition(
+            state and UDim2.new(0, 20, 0.5, -6) or UDim2.new(0, 2, 0.5, -6),
+            Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.12, true
+        )
+        if onChange then onChange(state) end
+    end)
 end
+
+local function makeButton(name, bg, onClick)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 0, 32)
+    b.BackgroundColor3 = bg or Color3.fromRGB(34, 34, 34)
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.Code
+    b.Text = name
+    b.TextColor3 = Color3.fromRGB(232, 232, 232)
+    b.TextSize = 12
+    b.LayoutOrder = nextOrder()
+    b.Parent = body
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+    b.MouseButton1Click:Connect(onClick)
+    return b
+end
+
+makeToggle("Anti-Morph Enabled", false, function(v)
+    setAntiMorph(v)
+end)
+
+makeToggle("Auto Kill on Morph", false, function(v)
+    autoKill = v
+end)
+
+local logBox = Instance.new("ScrollingFrame")
+logBox.Size = UDim2.new(1, 0, 0, 160)
+logBox.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+logBox.BorderSizePixel = 0
+logBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+logBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logBox.ScrollBarThickness = 4
+logBox.ScrollBarImageColor3 = Color3.fromRGB(200, 60, 60)
+logBox.LayoutOrder = nextOrder()
+logBox.Parent = body
+Instance.new("UICorner", logBox).CornerRadius = UDim.new(0, 4)
+
+local logLayout = Instance.new("UIListLayout")
+logLayout.SortOrder = Enum.SortOrder.LayoutOrder
+logLayout.Padding = UDim.new(0, 2)
+logLayout.Parent = logBox
+
+local function refreshLog()
+    for _, child in ipairs(logBox:GetChildren()) do
+        if child:IsA("TextLabel") then child:Destroy() end
+    end
+    if #morphAlerts == 0 then
+        local empty = Instance.new("TextLabel")
+        empty.Size = UDim2.new(1, -10, 0, 20)
+        empty.Position = UDim2.new(0, 5, 0, 0)
+        empty.BackgroundTransparency = 1
+        empty.Font = Enum.Font.Code
+        empty.Text = "no alerts"
+        empty.TextColor3 = Color3.fromRGB(100, 100, 100)
+        empty.TextSize = 11
+        empty.TextXAlignment = Enum.TextXAlignment.Left
+        empty.Parent = logBox
+        return
+    end
+    for i = math.max(1, #morphAlerts - 20), #morphAlerts do
+        local a = morphAlerts[i]
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -10, 0, 18)
+        lbl.Position = UDim2.new(0, 5, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Font = Enum.Font.Code
+        lbl.Text = "[" .. a.Severity:upper() .. "] " .. a.Reason
+        lbl.TextColor3 = a.Severity == "severe" and Color3.fromRGB(255, 80, 80)
+            or a.Severity == "warn" and Color3.fromRGB(255, 180, 60)
+            or Color3.fromRGB(180, 180, 180)
+        lbl.TextSize = 11
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = logBox
+    end
+end
+
+makeButton("Refresh Alerts", Color3.fromRGB(0, 124, 255), function()
+    refreshLog()
+end)
+
+makeButton("Manual Kill", Color3.fromRGB(200, 60, 60), function()
+    killSelf()
+end)
+
+makeButton("Clear Alerts", Color3.fromRGB(60, 60, 60), function()
+    morphAlerts = {}
+    refreshLog()
+end)
+
+refreshLog()
+
+task.spawn(function()
+    while gui.Parent do
+        task.wait(1)
+        if gui.Enabled then refreshLog() end
+    end
+end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if not RotoolUi.Enabled then return end
-
-    local isClick = input.UserInputType == Enum.UserInputType.MouseButton1
-    local isTouch = input.UserInputType == Enum.UserInputType.Touch
-    if not isClick and not isTouch then return end
-
-    if isTouch then
-        isTouchDragging = true
-        touchStartPos = Vector2.new(input.Position.X, input.Position.Y)
-    end
-
-    local target = nil
-    if isTouch then
-        target = findBrickAt(input.Position)
-    else
-        target = mouse.Target
-    end
-
-    if not target then return end
-    if locked and selectedPart == target then
-        -- locked, still allow rotation on this part
-    else
-        selectedPart = target
-        SelectionBox.Adornee = target
-        TextLabel3.Text = "Selected: " .. target.Name
-        TextLabel3.TextColor3 = Color3.fromRGB(245, 185, 65)
-        local rx, ry, rz = target.CFrame:ToEulerAnglesXYZ()
-        TextBox3.Text = tostring(math.round(math.deg(rx)))
-        TextBox4.Text = tostring(math.round(math.deg(ry)))
-        TextBox5.Text = tostring(math.round(math.deg(rz)))
-    end
-
-    if isTouch and selectedPart then
-        touchStartCFrame = selectedPart.CFrame
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        gui.Enabled = not gui.Enabled
     end
 end)
-
-UserInputService.TouchMoved:Connect(function(input, processed)
-    if processed then return end
-    if not isTouchDragging or not selectedPart or not RotoolUi.Enabled then return end
-    if not touchStartPos or not touchStartCFrame then return end
-
-    local currentPos = Vector2.new(input.Position.X, input.Position.Y)
-    local delta = currentPos - touchStartPos
-
-    if mode == "Rotate" then
-        local rx = math.rad(math.round(delta.Y / 2 / stepAngle) * stepAngle)
-        local ry = math.rad(math.round(delta.X / 2 / stepAngle) * stepAngle)
-        local rz = 0
-        local basePos = touchStartCFrame.Position
-        local baseRot = touchStartCFrame - basePos
-        local newRot = CFrame.Angles(rx, ry, rz)
-        selectedPart.CFrame = CFrame.new(basePos) * (baseRot * newRot)
-        local frx, fry, frz = selectedPart.CFrame:ToEulerAnglesXYZ()
-        TextBox3.Text = tostring(math.round(math.deg(frx)))
-        TextBox4.Text = tostring(math.round(math.deg(fry)))
-        TextBox5.Text = tostring(math.round(math.deg(frz)))
-    elseif mode == "Move" then
-        local cam = workspace.CurrentCamera
-        if cam then
-            local right = cam.CFrame.RightVector
-            local forward = cam.CFrame.LookVector
-            forward = Vector3.new(forward.X, 0, forward.Z).Unit
-            right = Vector3.new(right.X, 0, right.Z).Unit
-            local moveX = delta.X / 50 * stepMove
-            local moveZ = -delta.Y / 50 * stepMove
-            local offset = right * moveX + forward * moveZ
-            selectedPart.CFrame = touchStartCFrame + offset
-        end
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input, processed)
-    if input.UserInputType == Enum.UserInputType.Touch then
-        isTouchDragging = false
-        touchStartPos = nil
-        touchStartCFrame = nil
-    end
-end)
-
--- ============ Rotool creation ============
-local function giveRotool()
-    local old = LocalPlayer.Backpack:FindFirstChild("Rotool")
-    if old then old:Destroy() end
-    local char = LocalPlayer.Character
-    if char then
-        local oldChar = char:FindFirstChild("Rotool")
-        if oldChar then oldChar:Destroy() end
-    end
-    local newRotool = Rotool:Clone()
-    newRotool.Parent = LocalPlayer.Backpack
-end
-
-giveRotool()
-
--- ============ Tool equip ============
-Rotool.Equipped:Connect(function()
-    RotoolUi.Enabled = true
-end)
-
-Rotool.Unequipped:Connect(function()
-    RotoolUi.Enabled = false
-end)
-
-local function monitorCharacter(char)
-    char.ChildAdded:Connect(function(child)
-        if child:IsA("Tool") and child.Name == "Rotool" then
-            RotoolUi.Enabled = true
-            child.Equipped:Connect(function() RotoolUi.Enabled = true end)
-            child.Unequipped:Connect(function() RotoolUi.Enabled = false end)
-        end
-    end)
-    char.ChildRemoved:Connect(function(child)
-        if child:IsA("Tool") and child.Name == "Rotool" then
-            RotoolUi.Enabled = false
-        end
-    end)
-end
-
-if LocalPlayer.Character then monitorCharacter(LocalPlayer.Character) end
-LocalPlayer.CharacterAdded:Connect(monitorCharacter)
