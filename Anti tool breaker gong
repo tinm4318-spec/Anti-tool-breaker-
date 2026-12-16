@@ -7,12 +7,19 @@ local old = PlayerGui:FindFirstChild("AntiMorphUI")
 if old then old:Destroy() end
 
 local antiMorph = false
-local autoKill = false
 local morphAlerts = {}
 local charConnections = {}
 local originalAvatar = nil
 local pendingHumanoidSwap = false
 local humanoidSwapTimer = nil
+
+local WHITELIST = {
+    ["ForceField"] = true,
+}
+
+local function isWhitelisted(name)
+    return WHITELIST[name] == true
+end
 
 local function killSelf()
     local char = LocalPlayer.Character
@@ -27,7 +34,7 @@ local function logAlert(reason, severity)
     table.insert(morphAlerts, alert)
     if #morphAlerts > 50 then table.remove(morphAlerts, 1) end
     print("[AntiMorph]", severity or "info", reason)
-    if autoKill and (severity == "severe" or severity == "warn") then
+    if antiMorph and (severity == "severe" or severity == "warn") then
         task.spawn(function() killSelf() end)
     end
     return alert
@@ -42,7 +49,9 @@ local function snapshotAvatar(char)
         Root = nil,
     }
     for _, child in ipairs(char:GetChildren()) do
-        table.insert(snap.Children, child.Name .. ":" .. child.ClassName)
+        if not isWhitelisted(child.Name) then
+            table.insert(snap.Children, child.Name .. ":" .. child.ClassName)
+        end
         if child:IsA("Humanoid") then snap.Humanoid = child end
         if child.Name == "HumanoidRootPart" then snap.Root = child end
     end
@@ -62,7 +71,9 @@ local function diffAvatar(char, snap)
 
     local current = {}
     for _, child in ipairs(char:GetChildren()) do
-        current[child.Name .. ":" .. child.ClassName] = true
+        if not isWhitelisted(child.Name) then
+            current[child.Name .. ":" .. child.ClassName] = true
+        end
     end
 
     local snapSet = {}
@@ -164,11 +175,13 @@ local function attachCharacter(char)
 
     charConnections[#charConnections + 1] = char.ChildAdded:Connect(function(child)
         if not antiMorph then return end
+        if isWhitelisted(child.Name) then return end
         checkAvatar(char)
     end)
 
     charConnections[#charConnections + 1] = char.ChildRemoved:Connect(function(child)
         if not antiMorph then return end
+        if isWhitelisted(child.Name) then return end
         checkAvatar(char)
     end)
 
@@ -216,8 +229,8 @@ gui.IgnoreGuiInset = true
 gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 280, 0, 380)
-main.Position = UDim2.new(0.5, -140, 0.5, -190)
+main.Size = UDim2.new(0, 280, 0, 340)
+main.Position = UDim2.new(0.5, -140, 0.5, -170)
 main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
 main.BorderSizePixel = 0
 main.Active = true
@@ -361,12 +374,8 @@ local function makeButton(name, bg, onClick)
     return b
 end
 
-makeToggle("Anti-Morph Enabled", false, function(v)
+makeToggle("Anti-Morph (Auto Kill)", false, function(v)
     setAntiMorph(v)
-end)
-
-makeToggle("Auto Kill on Morph", false, function(v)
-    autoKill = v
 end)
 
 local logBox = Instance.new("ScrollingFrame")
