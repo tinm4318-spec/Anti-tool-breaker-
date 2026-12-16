@@ -1,14 +1,269 @@
-local RS = game:GetService("ReplicatedStorage")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-for _, v in ipairs(game:GetDescendants()) do
-    if v:IsA("LocalScript") or v:IsA("ModuleScript") then
-        local success, source = pcall(function()
-            return decompile(v)
-        end)
+local old = PlayerGui:FindFirstChild("SourceFinderUI")
+if old then old:Destroy() end
 
-        if success and source and source:find("System", 1, true) then
-            print("FOUND:", v:GetFullName())
-            print(source)
+local found = {}
+local totalMatches = 0
+local running = false
+
+local function hasDecompile()
+    return type(decompile) == "function"
+        or (getgenv and getgenv().decompile)
+        or (syn and syn.decompile)
+        or (KRNL_LOADED and decompile)
+end
+
+local function getDecompile()
+    if type(decompile) == "function" then return decompile end
+    if getgenv and type(getgenv().decompile) == "function" then return getgenv().decompile end
+    if syn and type(syn.decompile) == "function" then return syn.decompile end
+    return nil
+end
+
+local function copyText(str)
+    local ok = pcall(function()
+        if setclipboard then setclipboard(str) return true end
+        if toclipboard then toclipboard(str) return true end
+        if syn and syn.setclipboard then syn.setclipboard(str) return true end
+        return false
+    end)
+    return ok
+end
+
+local function scanFor(pattern)
+    local decomp = getDecompile()
+    if not decomp then return "decompile function not available" end
+
+    found = {}
+    totalMatches = 0
+    local count = 0
+    local total = 0
+
+    for _, v in ipairs(game:GetDescendants()) do
+        if v:IsA("LocalScript") or v:IsA("ModuleScript") then
+            total = total + 1
         end
     end
+
+    for _, v in ipairs(game:GetDescendants()) do
+        if running == false then break end
+        if v:IsA("LocalScript") or v:IsA("ModuleScript") then
+            count = count + 1
+            if count % 50 == 0 then
+                task.wait()
+            end
+            local success, source = pcall(function()
+                return decomp(v)
+            end)
+            if success and source and source:find(pattern, 1, true) then
+                totalMatches = totalMatches + 1
+                table.insert(found, {
+                    name = v:GetFullName(),
+                    className = v.ClassName,
+                    source = source,
+                })
+            end
+        end
+    end
+
+    return totalMatches, total
 end
+
+local function buildOutput()
+    if #found == 0 then
+        return "no matches found"
+    end
+    local out = {}
+    table.insert(out, "=== FOUND " .. #found .. " MATCHES ===")
+    table.insert(out, "")
+    for i, entry in ipairs(found) do
+        table.insert(out, "----- [" .. i .. "] " .. entry.name .. " (" .. entry.className .. ") -----")
+        table.insert(out, entry.source)
+        table.insert(out, "")
+    end
+    return table.concat(out, "\n")
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SourceFinderUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+gui.IgnoreGuiInset = true
+gui.Parent = PlayerGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 300, 0, 260)
+main.Position = UDim2.new(0.5, -150, 0.5, -130)
+main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(0, 124, 255)
+stroke.Thickness = 1
+
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, 0, 0, 30)
+bar.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
+bar.BorderSizePixel = 0
+bar.Parent = main
+Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 6)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.Code
+title.Text = "SOURCE FINDER"
+title.TextColor3 = Color3.fromRGB(232, 232, 232)
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = bar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 40, 0, 22)
+closeBtn.Position = UDim2.new(1, -46, 0, 4)
+closeBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+closeBtn.Font = Enum.Font.Code
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
+closeBtn.TextSize = 12
+closeBtn.BorderSizePixel = 0
+closeBtn.Parent = bar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
+closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
+
+local drag, ds, sp
+bar.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        drag, ds, sp = true, i.Position, main.Position
+    end
+end)
+UserInputService = game:GetService("UserInputService")
+UserInputService.InputChanged:Connect(function(i)
+    if drag and (i.UserInputType == Enum.UserInputType.MouseMovement
+    or i.UserInputType == Enum.UserInputType.Touch) then
+        local d = i.Position - ds
+        main.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+    end
+end)
+UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then drag = false end
+end)
+
+local patternBox = Instance.new("TextBox")
+patternBox.Size = UDim2.new(1, -20, 0, 30)
+patternBox.Position = UDim2.new(0, 10, 0, 40)
+patternBox.BackgroundColor3 = Color3.fromRGB(34, 34, 34)
+patternBox.BorderSizePixel = 0
+patternBox.Font = Enum.Font.Code
+patternBox.Text = "System"
+patternBox.PlaceholderText = "search pattern"
+patternBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 130)
+patternBox.TextColor3 = Color3.fromRGB(232, 232, 232)
+patternBox.TextSize = 12
+patternBox.ClearTextOnFocus = false
+patternBox.Parent = main
+Instance.new("UICorner", patternBox).CornerRadius = UDim.new(0, 4)
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -20, 0, 20)
+status.Position = UDim2.new(0, 10, 0, 76)
+status.BackgroundTransparency = 1
+status.Font = Enum.Font.Code
+status.Text = "ready"
+status.TextColor3 = Color3.fromRGB(130, 130, 130)
+status.TextSize = 11
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Parent = main
+
+local function makeBtn(text, y, color, onClick)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -20, 0, 36)
+    b.Position = UDim2.new(0, 10, 0, y)
+    b.BackgroundColor3 = color
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.Code
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(232, 232, 232)
+    b.TextSize = 12
+    b.Parent = main
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+    b.MouseButton1Click:Connect(onClick)
+    return b
+end
+
+local scanBtn = makeBtn("SCAN", 100, Color3.fromRGB(0, 124, 255), function()
+    if running then return end
+    running = true
+    status.Text = "scanning..."
+    status.TextColor3 = Color3.fromRGB(0, 124, 255)
+    task.spawn(function()
+        local pattern = patternBox.Text
+        if pattern == "" then pattern = "System" end
+        local matches, total = scanFor(pattern)
+        running = false
+        if type(matches) == "string" then
+            status.Text = matches
+            status.TextColor3 = Color3.fromRGB(200, 60, 60)
+            return
+        end
+        status.Text = matches .. " matches / " .. total .. " scripts"
+        status.TextColor3 = matches > 0 and Color3.fromRGB(0, 190, 100) or Color3.fromRGB(130, 130, 130)
+    end)
+end)
+
+makeBtn("COPY ALL TO CLIPBOARD", 142, Color3.fromRGB(0, 190, 100), function()
+    if #found == 0 then
+        status.Text = "nothing to copy - scan first"
+        status.TextColor3 = Color3.fromRGB(200, 60, 60)
+        return
+    end
+    local out = buildOutput()
+    local ok = copyText(out)
+    if ok then
+        status.Text = "copied " .. #found .. " scripts (" .. #out .. " chars)"
+        status.TextColor3 = Color3.fromRGB(0, 190, 100)
+    else
+        status.Text = "clipboard unavailable"
+        status.TextColor3 = Color3.fromRGB(200, 60, 60)
+    end
+end)
+
+makeBtn("COPY LAST MATCH", 184, Color3.fromRGB(255, 165, 0), function()
+    if #found == 0 then
+        status.Text = "nothing to copy"
+        status.TextColor3 = Color3.fromRGB(200, 60, 60)
+        return
+    end
+    local entry = found[#found]
+    local out = "----- " .. entry.name .. " (" .. entry.className .. ") -----\n" .. entry.source
+    local ok = copyText(out)
+    if ok then
+        status.Text = "copied: " .. entry.name:sub(-40)
+        status.TextColor3 = Color3.fromRGB(0, 190, 100)
+    else
+        status.Text = "clipboard unavailable"
+        status.TextColor3 = Color3.fromRGB(200, 60, 60)
+    end
+end)
+
+makeBtn("CLEAR RESULTS", 226, Color3.fromRGB(60, 60, 60), function()
+    found = {}
+    status.Text = "cleared"
+    status.TextColor3 = Color3.fromRGB(130, 130, 130)
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        gui.Enabled = not gui.Enabled
+    end
+end)
