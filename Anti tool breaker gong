@@ -15,5 +15,10 @@ for _, v in ipairs(game:GetDescendants()) do
 end
 
 local final = table.concat(out, "\n")
-setclipboard(final)
-print("copied " .. #out .. " lines, " .. #final .. " chars")
+if writefile then
+    writefile("system_scripts.txt", final)
+    print("written to system_scripts.txt (" .. #final .. " chars)")
+else
+    setclipboard(final)
+    print("copied " .. #final .. " chars")
+end
