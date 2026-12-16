@@ -23,13 +23,23 @@ end
 
 local function getRemote(tool)
     if not tool then return nil end
+
+    local deleteLocal = tool:FindFirstChild("DeleteLocal")
+    if deleteLocal then
+        local ev = deleteLocal:FindFirstChild("Event")
+            or deleteLocal:FindFirstChildWhichIsA("RemoteEvent", true)
+        if ev then return ev end
+    end
+
     local script = tool:FindFirstChild("Script")
     if script then
         local ev = script:FindFirstChild("Event")
         if ev then return ev end
     end
+
     local ev = tool:FindFirstChild("Event")
     if ev then return ev end
+
     return tool:FindFirstChildWhichIsA("RemoteEvent", true)
 end
 
@@ -137,7 +147,7 @@ fireBtn.Position = UDim2.new(0, 10, 0, 62)
 fireBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
 fireBtn.BorderSizePixel = 0
 fireBtn.Font = Enum.Font.Code
-fireBtn.Text = "BREAK BKIT"
+fireBtn.Text = "Break Bkit"
 fireBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
 fireBtn.TextSize = 13
 fireBtn.Parent = main
