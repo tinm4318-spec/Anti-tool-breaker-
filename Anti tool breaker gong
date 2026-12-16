@@ -15,10 +15,29 @@ for _, v in ipairs(game:GetDescendants()) do
 end
 
 local final = table.concat(out, "\n")
-if writefile then
+local paths = {
+    "/sdcard/Download/system_scripts.txt",
+    "/storage/emulated/0/Download/system_scripts.txt",
+    "/sdcard/system_scripts.txt",
+    "/storage/emulated/0/system_scripts.txt",
+}
+
+local written = false
+for _, path in ipairs(paths) do
+    local ok = pcall(function()
+        writefile(path, final)
+    end)
+    if ok then
+        print("written to " .. path)
+        written = true
+        break
+    else
+        print("failed: " .. path)
+    end
+end
+
+if not written then
     writefile("system_scripts.txt", final)
-    print("written to system_scripts.txt (" .. #final .. " chars)")
-else
-    setclipboard(final)
-    print("copied " .. #final .. " chars")
+    print("written to private: system_scripts.txt")
+    print("private dir may not be readable by Termux - use ADB")
 end
