@@ -1,241 +1,215 @@
-local Players = game:GetService("Players")
+--[[ Focused Spammer + GUI
+     Target: ReplicatedStorage.System (RemoteEvent)
+     Fires:  System:FireServer("Focused")
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players          = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local old = PlayerGui:FindFirstChild("AntiNoclipUI")
-if old then old:Destroy() end
+local player   = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
-local enabled = false
-local reverted = 0
-local charConns = {}
-local partConns = {}
-local watchedParts = {}
-local statusTask = nil
-local charAddedConn = nil
+-- Remote lookup (fail loudly if missing/wrong type)
+local systemRemote = ReplicatedStorage:WaitForChild("System")
+assert(systemRemote:IsA("RemoteEvent"), "Expected ReplicatedStorage.System to be a RemoteEvent")
 
-local function isNoclipGroup(g)
-    if type(g) ~= "string" then return false end
-    return g:lower() == "noclip"
-end
+local state = {
+    running  = false,
+    interval = 0.5,
+    thread   = nil,
+    sent     = 0,
+}
 
-local function revertPart(part)
-    if not part or not part:IsA("BasePart") then return end
-    if isNoclipGroup(part.CollisionGroup) then
-        pcall(function()
-            part.CollisionGroup = "Default"
-        end)
-        reverted = reverted + 1
-    end
-end
-
-local function watchPart(part)
-    if not part or not part:IsA("BasePart") then return end
-    if watchedParts[part] then return end
-    watchedParts[part] = true
-    partConns[part] = part:GetPropertyChangedSignal("CollisionGroup"):Connect(function()
-        if not enabled then return end
-        if isNoclipGroup(part.CollisionGroup) then
-            pcall(function() part.CollisionGroup = "Default" end)
-            reverted = reverted + 1
-        end
+-- Core
+local function fire()
+    local ok = pcall(function()
+        systemRemote:FireServer("Focused")
     end)
-    revertPart(part)
+    if ok then state.sent += 1 end
 end
 
-local function scanCharacter(char)
-    if not char then return end
-    for _, d in ipairs(char:GetDescendants()) do
-        if d:IsA("BasePart") then
-            watchPart(d)
-        end
-    end
-end
-
-local function clearWatchers()
-    for _, c in ipairs(charConns) do pcall(function() c:Disconnect() end) end
-    charConns = {}
-    for _, c in pairs(partConns) do pcall(function() c:Disconnect() end) end
-    partConns = {}
-    watchedParts = {}
-end
-
-local function sweepResidual()
-    local char = LocalPlayer.Character
-    if not char then return end
-    for _, d in ipairs(char:GetDescendants()) do
-        if d:IsA("BasePart") and isNoclipGroup(d.CollisionGroup) then
-            pcall(function() d.CollisionGroup = "Default" end)
-        end
-    end
-end
-
-local function attachCharacter(char)
-    if not char then return end
-    scanCharacter(char)
-    charConns[#charConns + 1] = char.DescendantAdded:Connect(function(d)
-        if not enabled then return end
-        if d:IsA("BasePart") then
-            watchPart(d)
+local function start()
+    if state.running then return end
+    state.running = true
+    state.sent = 0
+    state.thread = task.spawn(function()
+        while state.running do
+            fire()
+            task.wait(state.interval)
         end
     end)
 end
 
-local function startStatus()
-    if statusTask then return end
-    statusTask = task.spawn(function()
-        while enabled and gui.Parent do
-            task.wait(1)
-            if enabled then
-                status.Text = "active · reverted " .. reverted
+local function stop()
+    state.running = false
+    if state.thread then
+        task.cancel(state.thread)
+        state.thread = nil
+    end
+end
+
+-- GUI
+local function buildGUI()
+    local old = playerGui:FindFirstChild("SpamGUI")
+    if old then old:Destroy() end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "SpamGUI"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.Parent = playerGui
+
+    local frame = Instance.new("Frame")
+    frame.Name = "Main"
+    frame.Size = UDim2.new(0, 260, 0, 150)
+    frame.Position = UDim2.new(0.5, -130, 0.5, -75)
+    frame.BackgroundColor3 = Color3.fromRGB(28, 28, 30)
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Parent = gui
+    local c1 = Instance.new("UICorner"); c1.CornerRadius = UDim.new(0, 8); c1.Parent = frame
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 26)
+    title.Position = UDim2.new(0, 10, 0, 8)
+    title.BackgroundTransparency = 1
+    title.Text = "Focused Spammer"
+    title.TextColor3 = Color3.fromRGB(235, 235, 240)
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 15
+    title.Parent = frame
+
+    local toggle = Instance.new("TextButton")
+    toggle.Name = "Toggle"
+    toggle.Size = UDim2.new(0, 110, 0, 34)
+    toggle.Position = UDim2.new(0, 10, 0, 42)
+    toggle.BackgroundColor3 = Color3.fromRGB(70, 70, 78)
+    toggle.BorderSizePixel = 0
+    toggle.Text = "Start"
+    toggle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    toggle.Font = Enum.Font.Gotham
+    toggle.TextSize = 14
+    toggle.Parent = frame
+    local c2 = Instance.new("UICorner"); c2.CornerRadius = UDim.new(0, 6); c2.Parent = toggle
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(0, 40, 0, 34)
+    lbl.Position = UDim2.new(0, 130, 0, 42)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = "sec:"
+    lbl.TextColor3 = Color3.fromRGB(180, 180, 188)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 13
+    lbl.Parent = frame
+
+    local box = Instance.new("TextBox")
+    box.Name = "IntervalBox"
+    box.Size = UDim2.new(0, 90, 0, 34)
+    box.Position = UDim2.new(0, 165, 0, 42)
+    box.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+    box.BorderSizePixel = 0
+    box.Text = tostring(state.interval)
+    box.TextColor3 = Color3.fromRGB(235, 235, 240)
+    box.Font = Enum.Font.Gotham
+    box.TextSize = 13
+    box.ClearTextOnFocus = false
+    box.Parent = frame
+    local c3 = Instance.new("UICorner"); c3.CornerRadius = UDim.new(0, 6); c3.Parent = box
+
+    local status = Instance.new("TextLabel")
+    status.Name = "Status"
+    status.Size = UDim2.new(1, -20, 0, 20)
+    status.Position = UDim2.new(0, 10, 0, 86)
+    status.BackgroundTransparency = 1
+    status.Text = "Stopped  |  sent: 0"
+    status.TextColor3 = Color3.fromRGB(160, 160, 168)
+    status.TextXAlignment = Enum.TextXAlignment.Left
+    status.Font = Enum.Font.Gotham
+    status.TextSize = 12
+    status.Parent = frame
+
+    local hint = Instance.new("TextLabel")
+    hint.Size = UDim2.new(1, -20, 0, 18)
+    hint.Position = UDim2.new(0, 10, 0, 112)
+    hint.BackgroundTransparency = 1
+    hint.Text = "Drag to move.  Fire arg: \"Focused\""
+    hint.TextColor3 = Color3.fromRGB(120, 120, 128)
+    hint.TextXAlignment = Enum.TextXAlignment.Left
+    hint.Font = Enum.Font.Gotham
+    hint.TextSize = 11
+    hint.Parent = frame
+
+    return { gui = gui, frame = frame, toggle = toggle, box = box, status = status }
+end
+
+local ui = buildGUI()
+
+local function refresh()
+    local s = state.running and "Running" or "Stopped"
+    ui.status.Text = string.format("%s  |  sent: %d", s, state.sent)
+end
+
+local function paint()
+    if state.running then
+        ui.toggle.Text = "Stop"
+        ui.toggle.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+    else
+        ui.toggle.Text = "Start"
+        ui.toggle.BackgroundColor3 = Color3.fromRGB(70, 70, 78)
+    end
+end
+
+ui.toggle.MouseButton1Click:Connect(function()
+    if state.running then stop() else start() end
+    paint()
+    refresh()
+end)
+
+ui.box.FocusLost:Connect(function()
+    local n = tonumber(ui.box.Text)
+    if n and n > 0 then
+        state.interval = math.max(n, 0.01) -- floor to avoid 0/inf loop
+    end
+    ui.box.Text = tostring(state.interval)
+end)
+
+-- Manual drag (Draggable is deprecated)
+local dragging, dragInput, dragStart, startPos
+ui.frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging  = true
+        dragStart = input.Position
+        startPos  = ui.frame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
             end
-        end
-        statusTask = nil
-    end)
-end
-
-local function stopStatus()
-    if statusTask then
-        task.cancel(statusTask)
-        statusTask = nil
-    end
-end
-
-local function setEnabled(on)
-    enabled = on
-    if on then
-        local char = LocalPlayer.Character
-        if char then attachCharacter(char) end
-        if not charAddedConn then
-            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(char)
-                if not enabled then return end
-                task.wait(0.3)
-                clearWatchers()
-                attachCharacter(char)
-            end)
-        end
-        startStatus()
-    else
-        clearWatchers()
-        stopStatus()
-        if charAddedConn then
-            charAddedConn:Disconnect()
-            charAddedConn = nil
-        end
-        sweepResidual()
-    end
-end
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "AntiNoclipUI"
-gui.ResetOnSpawn = false
-gui.DisplayOrder = 999999
-gui.IgnoreGuiInset = true
-gui.Parent = PlayerGui
-
-local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 240, 0, 120)
-main.Position = UDim2.new(0.5, -120, 0.5, -60)
-main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
-main.BorderSizePixel = 0
-main.Active = true
-main.Parent = gui
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 6)
-local stroke = Instance.new("UIStroke", main)
-stroke.Color = Color3.fromRGB(0, 124, 255)
-stroke.Thickness = 1
-
-local bar = Instance.new("Frame")
-bar.Size = UDim2.new(1, 0, 0, 30)
-bar.BackgroundColor3 = Color3.fromRGB(26, 26, 26)
-bar.BorderSizePixel = 0
-bar.Parent = main
-Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 6)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -50, 1, 0)
-title.Position = UDim2.new(0, 10, 0, 0)
-title.BackgroundTransparency = 1
-title.Font = Enum.Font.Code
-title.Text = "ANTI-NOCLIP"
-title.TextColor3 = Color3.fromRGB(232, 232, 232)
-title.TextSize = 13
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = bar
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 40, 0, 22)
-closeBtn.Position = UDim2.new(1, -46, 0, 4)
-closeBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-closeBtn.Font = Enum.Font.Code
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
-closeBtn.TextSize = 12
-closeBtn.BorderSizePixel = 0
-closeBtn.Parent = bar
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
-closeBtn.MouseButton1Click:Connect(function() gui.Enabled = false end)
-
-local drag, ds, sp
-bar.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then
-        drag, ds, sp = true, i.Position, main.Position
+        end)
     end
 end)
-UserInputService.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.MouseMovement
-    or i.UserInputType == Enum.UserInputType.Touch) then
-        local d = i.Position - ds
-        main.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+ui.frame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
     end
 end)
-UserInputService.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then drag = false end
-end)
-
-status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -20, 0, 18)
-status.Position = UDim2.new(0, 10, 0, 36)
-status.BackgroundTransparency = 1
-status.Font = Enum.Font.Code
-status.Text = "off"
-status.TextColor3 = Color3.fromRGB(130, 130, 130)
-status.TextSize = 11
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.Parent = main
-
-local toggleBtn = Instance.new("TextButton")
-toggleBtn.Size = UDim2.new(1, -20, 0, 40)
-toggleBtn.Position = UDim2.new(0, 10, 0, 60)
-toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-toggleBtn.BorderSizePixel = 0
-toggleBtn.Font = Enum.Font.Code
-toggleBtn.Text = "ENABLE"
-toggleBtn.TextColor3 = Color3.fromRGB(232, 232, 232)
-toggleBtn.TextSize = 13
-toggleBtn.Parent = main
-Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 4)
-
-toggleBtn.MouseButton1Click:Connect(function()
-    setEnabled(not enabled)
-    if enabled then
-        toggleBtn.Text = "DISABLE"
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(0, 124, 255)
-        status.Text = "active · reverted " .. reverted
-        status.TextColor3 = Color3.fromRGB(0, 190, 100)
-    else
-        toggleBtn.Text = "ENABLE"
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-        status.Text = "off"
-        status.TextColor3 = Color3.fromRGB(130, 130, 130)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input == dragInput then
+        local d = input.Position - dragStart
+        ui.frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y
+        )
     end
 end)
 
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        gui.Enabled = not gui.Enabled
+-- Live status ticker
+task.spawn(function()
+    while ui.gui.Parent do
+        refresh()
+        task.wait(0.25)
     end
 end)
